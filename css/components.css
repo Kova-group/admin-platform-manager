@@ -248,6 +248,52 @@
   background-color: var(--status-dismissed);
 }
 
+/* API-backed report/review statuses */
+.status-in_review {
+  background: var(--status-review-bg);
+  color: var(--status-review);
+  border: 1px solid #a5f3fc;
+}
+.status-in_review::before {
+  background-color: var(--status-review);
+}
+
+.status-closed {
+  background: var(--status-dismissed-bg);
+  color: var(--status-dismissed);
+  border: 1px solid #cbd5e1;
+}
+.status-closed::before {
+  background-color: var(--status-dismissed);
+}
+
+.status-reopened {
+  background: #faf5ff;
+  color: #7e22ce;
+  border: 1px solid #e9d5ff;
+}
+.status-reopened::before {
+  background-color: #7e22ce;
+}
+
+.status-visible {
+  background: var(--status-completed-bg);
+  color: var(--status-completed);
+  border: 1px solid #a7f3d0;
+}
+.status-visible::before {
+  background-color: var(--status-completed);
+}
+
+.status-hidden {
+  background: var(--status-failed-bg);
+  color: var(--status-failed);
+  border: 1px solid #fecaca;
+}
+.status-hidden::before {
+  background-color: var(--status-failed);
+}
+
 /* User Type Badges */
 .type-badge {
   font-size: 0.7rem;

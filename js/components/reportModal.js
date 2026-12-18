@@ -1,236 +1,315 @@
 /**
- * KOVA Admin Dashboard - Report Details Drawer (PRD 5.3)
- * Provides bidirectional links to reporter & reported user profiles,
- * report evidence, status updater (New, Under Review, Resolved, Dismissed).
+ * KOVA Admin Dashboard - Report Details Drawer
+ * API-backed: report detail, status transitions with recorded reasons,
+ * internal investigation notes, and the full action history.
+ * The backend is the authority for transitions and permissions; the
+ * client-side transition list below only shapes the picker.
  */
+
+const REPORT_STATUS_LABELS = {
+  PENDING: 'New',
+  IN_REVIEW: 'Under Review',
+  RESOLVED: 'Resolved',
+  DISMISSED: 'Dismissed',
+  CLOSED: 'Closed',
+  REOPENED: 'Reopened',
+};
+
+// Mirrors ALLOWED_TRANSITIONS in kova-backend src/Admin/Reports.
+const REPORT_TRANSITIONS = {
+  PENDING: ['IN_REVIEW', 'RESOLVED', 'DISMISSED'],
+  IN_REVIEW: ['RESOLVED', 'DISMISSED', 'CLOSED'],
+  RESOLVED: ['REOPENED'],
+  DISMISSED: ['REOPENED'],
+  CLOSED: ['REOPENED'],
+  REOPENED: ['IN_REVIEW', 'RESOLVED', 'DISMISSED'],
+};
 
 class ReportModal {
   constructor(store) {
     this.store = store;
     this.drawerEl = document.getElementById('drawer-report-details');
     this.currentReportId = null;
+    this._report = null;
     this.init();
   }
 
   init() {
     if (!this.drawerEl) return;
 
-    // Close on backdrop click or close button
     this.drawerEl.addEventListener('click', (e) => {
       if (e.target === this.drawerEl || e.target.closest('.btn-close-drawer')) {
         this.close();
       }
     });
 
-    // Handle status change
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.drawerEl.classList.contains('active')) {
+        this.close();
+      }
+    });
+
+    const applyBtn = this.drawerEl.querySelector('#report-status-apply');
+    if (applyBtn) applyBtn.addEventListener('click', () => this.applyStatus());
+
     const statusSelect = this.drawerEl.querySelector('#report-status-updater');
     if (statusSelect) {
-      statusSelect.addEventListener('change', (e) => {
-        if (!this.currentReportId) return;
-        const newStatus = e.target.value;
-        const res = this.store.updateReportStatus(this.currentReportId, newStatus);
-        if (res.success) {
-          window.app.showToast(res.message, 'success');
-          // Re-render report details header badge
-          this.open(this.currentReportId);
-        }
+      statusSelect.addEventListener('change', () => this.syncReasonHint());
+    }
+
+    const noteForm = this.drawerEl.querySelector('#report-note-form');
+    if (noteForm) {
+      noteForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.addNote();
       });
     }
   }
 
-  open(reportId) {
-    this.currentReportId = reportId;
-    const details = this.store.getReportDetails(reportId);
-    if (!details) return;
+  syncReasonHint() {
+    const select = this.drawerEl.querySelector('#report-status-updater');
+    const hint = this.drawerEl.querySelector('#report-reason-hint');
+    if (!select || !hint) return;
+    const needsReason = select.value === 'RESOLVED' || select.value === 'DISMISSED';
+    hint.textContent = needsReason
+      ? '(required for this transition; recorded in the audit log)'
+      : '(required to resolve or dismiss; recorded in the audit log)';
+  }
 
-    const { report, reporter, reportedUser, listing, transaction } = details;
+  showDrawerError(message) {
+    const el = this.drawerEl.querySelector('#report-action-error');
+    if (!el) return;
+    el.textContent = message;
+    el.style.display = message ? 'block' : 'none';
+  }
 
-    // 1. Report Header Info & Two Main Components (Report Type & Description)
-    const idEl = this.drawerEl.querySelector('#report-drawer-id');
-    const targetBadgeEl = this.drawerEl.querySelector('#report-drawer-targetbadge');
-    const catEl = this.drawerEl.querySelector('#report-drawer-category');
-    const dateEl = this.drawerEl.querySelector('#report-drawer-date');
-    const statusBadgeEl = this.drawerEl.querySelector('#report-drawer-statusbadge');
-    const statusSelect = this.drawerEl.querySelector('#report-status-updater');
-    const typeTitleEl = this.drawerEl.querySelector('#report-drawer-type-title');
-    const catPillEl = this.drawerEl.querySelector('#report-drawer-cat-pill');
-    const contentEl = this.drawerEl.querySelector('#report-drawer-content');
-
-    const targetLabel = report.targetType === 'product'
-      ? '🛍️ Product Report'
-      : (report.targetType === 'property' ? '🏢 Property Listing Report' : '👤 User Account Report');
-    const targetClass = report.targetType === 'product'
-      ? 'type-vendor'
-      : (report.targetType === 'property' ? 'type-agent' : 'type-customer');
-
-    if (idEl) idEl.textContent = `Report ${report.id}`;
-    if (targetBadgeEl) {
-      targetBadgeEl.className = `type-badge ${targetClass}`;
-      targetBadgeEl.textContent = targetLabel;
+  async applyStatus() {
+    if (!this.currentReportId || !this._report) return;
+    const select = this.drawerEl.querySelector('#report-status-updater');
+    const reasonInput = this.drawerEl.querySelector('#report-reason-input');
+    const status = select ? select.value : '';
+    const reason = reasonInput ? reasonInput.value.trim() : '';
+    if (!status || status === this._report.status) {
+      this.showDrawerError('Choose a different status to apply a change.');
+      return;
     }
-    if (catEl) catEl.textContent = report.reportType || report.category;
-    if (dateEl) dateEl.textContent = `Filed on ${report.date}`;
-
-    if (statusBadgeEl) {
-      statusBadgeEl.className = `status-badge status-${report.status.toLowerCase().replace(/\s+/g, '-')}`;
-      statusBadgeEl.textContent = report.status;
+    if ((status === 'RESOLVED' || status === 'DISMISSED') && reason.length < 3) {
+      this.showDrawerError('A reason of at least 3 characters is required to resolve or dismiss this report.');
+      return;
     }
-
-    if (statusSelect) {
-      statusSelect.value = report.status;
+    const applyBtn = this.drawerEl.querySelector('#report-status-apply');
+    if (applyBtn) applyBtn.disabled = true;
+    this.showDrawerError('');
+    try {
+      await this.store.apiFetch(`/admin/reports/${encodeURIComponent(this.currentReportId)}`, {
+        method: 'PATCH',
+        body: { status, ...(reason ? { reason } : {}) },
+      });
+      window.app.showToast(`Report moved to ${REPORT_STATUS_LABELS[status] || status}.`, 'success');
+      if (reasonInput) reasonInput.value = '';
+      if (window.app && typeof window.app.updateSidebarBadges === 'function') window.app.updateSidebarBadges();
+      if (window.app && window.app.views && window.app.views.reports && typeof window.app.views.reports.reload === 'function') {
+        window.app.views.reports.reload();
+      }
+      await this.open(this.currentReportId);
+    } catch (err) {
+      this.showDrawerError(err.message || 'Status change failed. Please retry.');
+      window.app.showToast(err.message || 'Status change failed.', 'error');
+    } finally {
+      if (applyBtn) applyBtn.disabled = false;
     }
+  }
 
-    if (typeTitleEl) {
-      typeTitleEl.textContent = report.reportType || report.category;
+  async addNote() {
+    if (!this.currentReportId) return;
+    const input = this.drawerEl.querySelector('#report-note-input');
+    const errorEl = this.drawerEl.querySelector('#report-notes-error');
+    const note = input ? input.value.trim() : '';
+    if (!note) return;
+    if (errorEl) errorEl.style.display = 'none';
+    try {
+      await this.store.apiFetch(`/admin/reports/${encodeURIComponent(this.currentReportId)}/notes`, {
+        method: 'POST',
+        body: { note },
+      });
+      if (input) input.value = '';
+      window.app.showToast('Note added to the case history.', 'success');
+      await this.open(this.currentReportId);
+    } catch (err) {
+      if (errorEl) {
+        errorEl.textContent = err.message || 'Could not add the note.';
+        errorEl.style.display = 'block';
+      }
     }
-    if (catPillEl) {
-      catPillEl.textContent = `${targetLabel} • ${report.category}`;
-    }
+  }
 
-    if (contentEl) {
-      contentEl.textContent = report.description || report.content;
-    }
+  personName(user) {
+    if (!user) return 'Unknown';
+    const full = [user.firstname, user.lastname].filter(Boolean).join(' ').trim();
+    return full || user.username || 'Deleted user';
+  }
 
-    // 2. Party 1: Reporter Profile Card (Complainant)
-    const reporterCard = this.drawerEl.querySelector('#report-card-reporter');
-    if (reporterCard && reporter) {
-      const subBadgeClass = reporter.subscription === 'Gold' ? 'sub-badge-gold' : (reporter.subscription === 'Gray' ? 'sub-badge-gray' : 'sub-badge-blue');
-      reporterCard.innerHTML = `
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 6px; flex-wrap: wrap;">
-          <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-subtle);">Party 1: Reporter (Complainant)</div>
-          <span class="type-badge type-${reporter.userType}">${reporter.userType}</span>
+  avatarHtml(user, size, borderColor) {
+    const name = this.personName(user);
+    const pic = user && typeof user.profilePicture === 'string' ? user.profilePicture : '';
+    const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || 'K';
+    const style = `width:${size}px;height:${size}px;border-radius:var(--radius-full);object-fit:cover;border:2px solid ${borderColor};flex-shrink:0;`;
+    if (/^https:\/\//i.test(pic)) {
+      return `<img src="${escHtml(pic)}" alt="${escHtml(name)}" style="${style}" />`;
+    }
+    return `<span aria-hidden="true" style="${style}display:inline-flex;align-items:center;justify-content:center;background:#e2e8f0;color:#0f172a;font-weight:700;font-size:0.72rem;">${escHtml(initials)}</span>`;
+  }
+
+  partyCard(el, user, heading, headingColor) {
+    if (!el) return;
+    if (!user) {
+      el.innerHTML = `<span style="color: var(--text-subtle); font-size: 0.8rem;">Not recorded</span>`;
+      return;
+    }
+    el.innerHTML = `
+      <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: ${headingColor}; margin-bottom: 10px;">${escHtml(heading)}</div>
+      <div style="display: flex; align-items: center; gap: 12px;">
+        ${this.avatarHtml(user, 44, headingColor === '#dc2626' ? '#ef4444' : 'var(--border-light)')}
+        <div style="min-width: 0;">
+          <div style="font-weight: 700; color: var(--text-main); font-size: 0.95rem;">${escHtml(this.personName(user))}</div>
+          <div style="font-size: 0.75rem; color: var(--text-muted); word-break: break-word;">${user.username ? '@' + escHtml(user.username) : ''}</div>
         </div>
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
-          <img src="${reporter.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}" alt="${reporter.name}" style="width: 44px; height: 44px; border-radius: var(--radius-full); object-fit: cover; border: 2px solid var(--border-light); flex-shrink: 0;" />
-          <div style="min-width: 0;">
-            <div style="font-weight: 700; color: var(--text-main); font-size: 0.95rem;">${reporter.name}</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted); word-break: break-word;">${reporter.email} • ${reporter.phone}</div>
-            <div style="margin-top: 4px;"><span class="sub-badge ${subBadgeClass}">${reporter.subscription || 'Basic'}</span></div>
-          </div>
-        </div>
-        <button class="btn btn-outline btn-sm" style="width: 100%;" onclick="window.userModal.open('${reporter.id}', { fromReport: true })">
-          👤 View Reporter Profile
-        </button>
-      `;
+      </div>`;
+  }
+
+  fmtDate(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  historyEntryHtml(entry) {
+    const actor = entry.actor ? this.personName(entry.actor) : 'System';
+    const after = entry.after && typeof entry.after === 'object' ? entry.after : {};
+    const before = entry.before && typeof entry.before === 'object' ? entry.before : {};
+    let detail = '';
+    if (entry.action === 'report.status') {
+      detail = `${escHtml(REPORT_STATUS_LABELS[before.status] || before.status || '')} → ${escHtml(REPORT_STATUS_LABELS[after.status] || after.status || '')}`;
+    } else if (entry.action === 'report.note') {
+      detail = escHtml(after.note || '');
+    }
+    const reason = entry.reason ? `<div style="font-size: 0.78rem; color: var(--text-main); margin-top: 2px;">Reason: ${escHtml(entry.reason)}</div>` : '';
+    return `
+      <div style="background: #ffffff; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 10px 12px;">
+        <div style="font-size: 0.76rem; font-weight: 700; color: var(--text-main);">${escHtml(actor)} <span style="font-weight: 500; color: var(--text-muted);">(${escHtml(entry.actor ? entry.actor.role || '' : '')}) · ${escHtml(entry.action)}</span></div>
+        ${detail ? `<div style="font-size: 0.8rem; color: var(--text-main); margin-top: 2px;">${detail}</div>` : ''}
+        ${reason}
+        <div style="font-size: 0.72rem; color: var(--text-subtle); margin-top: 2px;">${escHtml(this.fmtDate(entry.createdAt))}</div>
+      </div>`;
+  }
+
+  render(report, history) {
+    this._report = report;
+    const statusLabel = REPORT_STATUS_LABELS[report.status] || report.status;
+    const tags = Array.isArray(report.tag) ? report.tag : [];
+
+    const setText = (sel, text) => { const el = this.drawerEl.querySelector(sel); if (el) el.textContent = text; };
+    setText('#report-drawer-id', `Report ${report.id}`);
+    setText('#report-drawer-category', tags.join(', '));
+    setText('#report-drawer-date', `Filed on ${this.fmtDate(report.createdAt)}`);
+    setText('#report-drawer-type-title', tags.join(', ') || 'Report');
+    setText('#report-drawer-content', report.reason || '');
+
+    const catPill = this.drawerEl.querySelector('#report-drawer-cat-pill');
+    if (catPill) catPill.textContent = `${report.targetType === 'post' ? 'Post' : 'User'} • ${tags.join(', ')}`;
+
+    const targetBadge = this.drawerEl.querySelector('#report-drawer-targetbadge');
+    if (targetBadge) {
+      targetBadge.textContent = report.targetType === 'post' ? 'Post Report' : 'User Report';
     }
 
-    // 3. Party 2: Reported User Profile Card (Owner / Target Account)
-    const reportedCard = this.drawerEl.querySelector('#report-card-reported');
-    if (reportedCard && reportedUser) {
-      const subBadgeClass = reportedUser.subscription === 'Gold' ? 'sub-badge-gold' : (reportedUser.subscription === 'Gray' ? 'sub-badge-gray' : 'sub-badge-blue');
-      const warningText = reportedUser.totalReportsCount > 1 
-        ? `<div style="margin-top: 8px; padding: 6px 10px; background: #fef2f2; border: 1px solid #fecaca; border-radius: var(--radius-sm); font-size: 0.74rem; color: #dc2626; font-weight: 600;">⚠️ ${reportedUser.totalReportsCount} total reports logged against this user</div>`
-        : '';
-
-      const party2RoleLabel = report.targetType === 'product'
-        ? 'Party 2: Reported Vendor (Product Owner)'
-        : (report.targetType === 'property' ? 'Party 2: Reported Agent (Listing Owner)' : 'Party 2: Reported User Account');
-
-      reportedCard.innerHTML = `
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 6px; flex-wrap: wrap;">
-          <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #dc2626;">${party2RoleLabel}</div>
-          <span class="status-badge status-${reportedUser.accountStatus.toLowerCase()}">${reportedUser.accountStatus}</span>
-        </div>
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
-          <img src="${reportedUser.avatar || 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100'}" alt="${reportedUser.name}" style="width: 44px; height: 44px; border-radius: var(--radius-full); object-fit: cover; border: 2px solid #ef4444; flex-shrink: 0;" />
-          <div style="min-width: 0;">
-            <div style="font-weight: 700; color: var(--text-main); font-size: 0.95rem;">${reportedUser.name}</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted); word-break: break-word;">${reportedUser.email} • ${reportedUser.phone}</div>
-            <div style="margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <span class="type-badge type-${reportedUser.userType}">${reportedUser.userType}</span>
-              <span class="sub-badge ${subBadgeClass}">${reportedUser.subscription || 'Basic'}</span>
-              <span class="rating-stars">★ ${reportedUser.rating || 0}</span>
-            </div>
-          </div>
-        </div>
-        ${warningText}
-        <div style="display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap;">
-          <button class="btn btn-outline btn-sm" style="flex: 1;" onclick="window.userModal.open('${reportedUser.id}', { fromReport: true })">
-            🚨 Inspect
-          </button>
-          ${reportedUser.accountStatus !== 'Suspended' ? `
-            <button class="btn btn-warning btn-sm" onclick="window.app.setUserStatus('${reportedUser.id}', 'Suspended')">
-              Suspend
-            </button>
-          ` : ''}
-          ${reportedUser.accountStatus !== 'Blocked' ? `
-            <button class="btn btn-danger btn-sm" onclick="window.app.setUserStatus('${reportedUser.id}', 'Blocked')">
-              Block
-            </button>
-          ` : ''}
-          ${reportedUser.accountStatus !== 'Active' ? `
-            <button class="btn btn-success btn-sm" onclick="window.app.setUserStatus('${reportedUser.id}', 'Active')">
-              Activate
-            </button>
-          ` : ''}
-        </div>
-      `;
+    const statusBadge = this.drawerEl.querySelector('#report-drawer-statusbadge');
+    if (statusBadge) {
+      statusBadge.className = `status-badge status-${String(report.status).toLowerCase()}`;
+      statusBadge.textContent = statusLabel;
     }
 
-    // 4. Reported Product / Property Listing Card (If reporting a product or listing)
+    const select = this.drawerEl.querySelector('#report-status-updater');
+    if (select) {
+      const allowed = REPORT_TRANSITIONS[report.status] || [];
+      select.innerHTML = `<option value="${escHtml(report.status)}" disabled>${escHtml(statusLabel)} (current)</option>` +
+        allowed.map((s) => `<option value="${escHtml(s)}">${escHtml(REPORT_STATUS_LABELS[s] || s)}</option>`).join('');
+      select.value = allowed[0] || report.status;
+    }
+    this.syncReasonHint();
+    this.showDrawerError('');
+
+    this.partyCard(this.drawerEl.querySelector('#report-card-reporter'), report.reporter, 'Party 1: Reporter (Complainant)', 'var(--text-subtle)');
+    this.partyCard(this.drawerEl.querySelector('#report-card-reported'), report.reported, report.targetType === 'post' ? 'Party 2: Reported Account (Post Owner)' : 'Party 2: Reported Account', '#dc2626');
+
+    // Reported post context + storefront deep link + take-down/restore
     const listingBox = this.drawerEl.querySelector('#report-box-listing');
     if (listingBox) {
-      if (listing) {
-        const isProperty = listing.listingType === 'property';
-        const listingHeading = isProperty ? '🏢 Reported Property Listing' : '🛍️ Reported Marketplace Product';
+      const post = report.post;
+      if (post) {
+        const postName = (post.product && post.product.productName) || (post.property && post.property.listingName) || post.description || 'Listing';
+        const username = report.reported && report.reported.username;
+        const storefrontUrl = username && post.slug ? `https://${username}.kovadml.com/product/${post.slug}` : '';
+        const isRemoved = post.isDeleted || post.moderationStatus === 'REMOVED';
         listingBox.style.display = 'block';
         listingBox.innerHTML = `
           <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius-lg); padding: 14px;">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-              <div style="font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #92400e;">${listingHeading} (${listing.id})</div>
-              <span class="status-badge status-${listing.status.toLowerCase()}">${listing.status}</span>
+              <div style="font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #92400e;">Reported Listing</div>
+              <span class="status-badge">${escHtml(isRemoved ? 'Removed' : post.moderationStatus || '')}</span>
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #ffffff; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px;">
-              <div style="display: flex; align-items: center; gap: 12px; flex: 1; min-width: 180px;">
-                <img src="${listing.image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=100'}" alt="${listing.name}" style="width: 48px; height: 48px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0;" />
-                <div style="min-width: 0;">
-                  <div style="font-weight: 700; color: var(--text-main); font-size: 0.88rem;">${listing.name}</div>
-                  <div style="font-size: 0.74rem; color: var(--text-muted);">${listing.category} • ${this.store.formatNaira(listing.price)}${isProperty ? '/yr' : ''}</div>
-                </div>
-              </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                ${listing.status === 'Active' ? `
-                  <button class="btn btn-danger btn-sm" onclick="window.app.setListingStatus('${listing.id}', 'Inactive')">
-                    🚫 Take Down Listing
-                  </button>
-                ` : `
-                  <button class="btn btn-success btn-sm" onclick="window.app.setListingStatus('${listing.id}', 'Active')">
-                    ✓ Restore Listing
-                  </button>
-                `}
-              </div>
+            <div style="font-weight: 700; color: var(--text-main); font-size: 0.88rem;">${escHtml(postName)}</div>
+            <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">${escHtml(post.id)} · ${escHtml(post.status || '')} · ${escHtml(post.visibility || '')}</div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px;">
+              ${storefrontUrl ? `<a class="btn btn-outline btn-sm" href="${escHtml(storefrontUrl)}" target="_blank" rel="noopener noreferrer">View Storefront</a>` : ''}
+              ${isRemoved
+                ? `<button type="button" class="btn btn-success btn-sm" onclick="window.app.setListingStatus('${escHtml(post.id)}', 'Active')">Restore Listing</button>`
+                : `<button type="button" class="btn btn-danger btn-sm" onclick="window.app.setListingStatus('${escHtml(post.id)}', 'Inactive')">Take Down Listing</button>`}
             </div>
-          </div>
-        `;
+          </div>`;
       } else {
         listingBox.style.display = 'none';
+        listingBox.innerHTML = '';
       }
     }
 
-    // 5. Associated Transaction / Invoice between the Two Parties (if any)
     const txBox = this.drawerEl.querySelector('#report-box-transaction');
-    if (txBox) {
-      if (transaction) {
-        txBox.style.display = 'block';
-        txBox.innerHTML = `
-          <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 14px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-            <div>
-              <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-subtle);">Associated Transaction / Invoice Between Both Parties</div>
-              <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-main); margin-top: 2px;">
-                ${transaction.id} • <span class="price-tag">${this.store.formatNaira(transaction.amount)}</span> • <span class="status-badge status-${transaction.status.toLowerCase()}">${transaction.status}</span>
-              </div>
-              <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">${transaction.type} on ${transaction.date}</div>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="window.transactionModal.open('${transaction.id}')">
-              🧾 View Invoice / Transaction
-            </button>
-          </div>
-        `;
-      } else {
-        txBox.style.display = 'none';
-      }
+    if (txBox) { txBox.style.display = 'none'; txBox.innerHTML = ''; }
+
+    const notes = history.filter((e) => e.action === 'report.note');
+    const notesList = this.drawerEl.querySelector('#report-notes-list');
+    if (notesList) {
+      notesList.innerHTML = notes.length
+        ? notes.map((e) => this.historyEntryHtml(e)).join('')
+        : `<p style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">No investigation notes yet.</p>`;
     }
 
+    const historyList = this.drawerEl.querySelector('#report-history-list');
+    if (historyList) {
+      historyList.innerHTML = history.length
+        ? history.map((e) => this.historyEntryHtml(e)).join('')
+        : `<p style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">No recorded actions yet.</p>`;
+    }
+  }
+
+  async open(reportId) {
+    this.currentReportId = reportId;
+    let report;
+    let history = [];
+    try {
+      const [detailPayload, historyPayload] = await Promise.all([
+        this.store.apiFetch(`/admin/reports/${encodeURIComponent(reportId)}`),
+        this.store.apiFetch(`/admin/reports/${encodeURIComponent(reportId)}/history`),
+      ]);
+      report = detailPayload.data;
+      history = Array.isArray(historyPayload.data) ? historyPayload.data : [];
+    } catch (err) {
+      window.app.showToast(err.message || 'Could not load the report.', 'error');
+      this.currentReportId = null;
+      return;
+    }
+    if (!report) return;
+    this.render(report, history);
     this.drawerEl.classList.add('active');
   }
 
@@ -239,6 +318,7 @@ class ReportModal {
       this.drawerEl.classList.remove('active');
     }
     this.currentReportId = null;
+    this._report = null;
   }
 }
 

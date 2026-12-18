@@ -312,17 +312,23 @@
 
       <div class="drawer-body">
         <!-- Status Updater Control (PRD 5.4) -->
-        <div class="user-drawer-action-card" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-          <div>
-            <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--text-subtle);">Case Status</div>
-            <div style="font-size: 0.8rem; color: var(--text-muted);">Change moderation review state</div>
+        <div class="user-drawer-action-card" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div>
+              <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--text-subtle);">Case Status</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted);">Change moderation review state</div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <label for="report-status-updater" class="sr-only" style="position:absolute;left:-9999px;">Case status</label>
+              <select id="report-status-updater" class="select-custom"></select>
+              <button type="button" id="report-status-apply" class="btn btn-primary btn-sm">Apply Status</button>
+            </div>
           </div>
-          <select id="report-status-updater" class="select-custom">
-            <option value="New">New</option>
-            <option value="Under Review">Under Review</option>
-            <option value="Resolved">Resolved</option>
-            <option value="Dismissed">Dismissed</option>
-          </select>
+          <div style="margin-top: 12px;">
+            <label for="report-reason-input" style="display: block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--text-subtle); margin-bottom: 6px;">Reason <span id="report-reason-hint">(required to resolve or dismiss; recorded in the audit log)</span></label>
+            <textarea id="report-reason-input" rows="2" maxlength="1000" placeholder="Why is this decision being made?" style="width: 100%; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 8px 10px; font: inherit; font-size: 0.85rem; resize: vertical;"></textarea>
+          </div>
+          <div id="report-action-error" style="display: none; margin-top: 10px; padding: 8px 12px; background: #fef2f2; border: 1px solid #fecaca; border-radius: var(--radius-md); font-size: 0.8rem; color: #dc2626;"></div>
         </div>
 
         <!-- CORE REPORT COMPONENTS: 1. Report Type & 2. Report Description -->
@@ -355,6 +361,24 @@
 
         <!-- Associated Transaction / Invoice between both parties if any -->
         <div id="report-box-transaction" style="margin-bottom: 20px; display: none;"></div>
+
+        <!-- Internal Investigation Notes -->
+        <div style="margin-bottom: 20px;">
+          <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-subtle); margin-bottom: 8px;">Investigation Notes</div>
+          <div id="report-notes-list" style="display: grid; gap: 8px; margin-bottom: 12px;"></div>
+          <form id="report-note-form">
+            <label for="report-note-input" style="display: block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--text-subtle); margin-bottom: 6px;">Add a note</label>
+            <textarea id="report-note-input" rows="2" maxlength="1000" required placeholder="Internal only — never shown to the reporter or the reported user" style="width: 100%; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 8px 10px; font: inherit; font-size: 0.85rem; resize: vertical;"></textarea>
+            <button type="submit" class="btn btn-outline btn-sm" style="margin-top: 8px;">Add Note</button>
+          </form>
+          <div id="report-notes-error" style="display: none; margin-top: 8px; font-size: 0.8rem; color: #dc2626;"></div>
+        </div>
+
+        <!-- Action History -->
+        <div style="margin-bottom: 8px;">
+          <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-subtle); margin-bottom: 8px;">Action History</div>
+          <div id="report-history-list" style="display: grid; gap: 8px;"></div>
+        </div>
       </div>
     </div>
   </div>

@@ -1,7 +1,20 @@
 /**
  * KOVA Admin Dashboard - Central Reactive Store & Business Logic
  * Single Source of Truth for connected Users, Subscriptions, Listings, Transactions, Ratings, Reports
+ *
+ * Reports/Reviews views talk to the real backend admin API (see
+ * kova-backend docs/admin-reports-reviews.md). Dashboard/Users remain
+ * fixture-backed prototypes until they are wired separately.
  */
+
+// Escape an API/user-provided string before interpolation into innerHTML.
+// Every API-derived value rendered by the reports/reviews UI goes through this.
+function escHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+window.escHtml = escHtml;
 
 class KovaStore {
   constructor() {
@@ -35,9 +48,13 @@ class KovaStore {
         status: 'all'
       },
 
-      // Admin authentication
-      isAuthenticated: localStorage.getItem('kova_admin_auth') !== 'false'
+      // Admin authentication (real backend session token)
+      isAuthenticated: Boolean(localStorage.getItem('kova_admin_token'))
     };
+
+    // Backend API base. Override per-environment via window.KOVA_API_BASE_URL
+    // or localStorage 'kova_admin_api_base' (e.g. local/staging backends).
+    this.apiBase = (window.KOVA_API_BASE_URL || localStorage.getItem('kova_admin_api_base') || 'https://api.kovadml.com/api/v1').replace(/\/+$/, '');
   }
 
   // Subscribe to state changes
@@ -52,20 +69,59 @@ class KovaStore {
     this.listeners.forEach(fn => fn(this));
   }
 
-  // Authentication handlers
-  login(email, password) {
-    if (!email || !password) {
-      return { success: false, message: 'Please provide administrator email and password.' };
+  // Authenticated API call against the backend. Returns the full envelope
+  // ({success, data, ...}) so list pagination fields survive. Throws an
+  // Error carrying the server message (and .status) on failure; a 401 with
+  // a stored token ends the session locally.
+  async apiFetch(path, { method = 'GET', body, headers } = {}) {
+    const token = localStorage.getItem('kova_admin_token');
+    const res = await fetch(`${this.apiBase}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(headers || {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let payload = null;
+    try { payload = await res.json(); } catch (e) { /* non-JSON error body */ }
+    if (res.status === 401 && token) this.logout();
+    if (!res.ok || (payload && payload.success === false)) {
+      const message = (payload && (payload.message || (payload.data && payload.data.message))) || `Request failed (${res.status})`;
+      const err = new Error(message);
+      err.status = res.status;
+      throw err;
     }
+    return payload;
+  }
+
+  _saveSession(payload) {
+    localStorage.setItem('kova_admin_token', payload.access_token);
+    if (payload.refresh_token) localStorage.setItem('kova_admin_refresh_token', payload.refresh_token);
     this.state.isAuthenticated = true;
-    localStorage.setItem('kova_admin_auth', 'true');
     this.notify();
-    return { success: true, message: 'Authenticated successfully' };
+  }
+
+  // Authentication handlers (real backend endpoints)
+  async login(email, password) {
+    const payload = await this.apiFetch('/auth/signin/email', { method: 'POST', body: { email, password } });
+    if (payload.requires2fa) return { requires2fa: true, challengeToken: payload.challengeToken };
+    this._saveSession(payload);
+    return { success: true };
+  }
+
+  async loginChallenge(challengeToken, code) {
+    const payload = await this.apiFetch('/auth/2fa/challenge', { method: 'POST', body: { challengeToken, code } });
+    this._saveSession(payload);
+    return { success: true };
   }
 
   logout() {
     this.state.isAuthenticated = false;
-    localStorage.setItem('kova_admin_auth', 'false');
+    localStorage.removeItem('kova_admin_token');
+    localStorage.removeItem('kova_admin_refresh_token');
+    localStorage.removeItem('kova_admin_auth');
     this.notify();
   }
 

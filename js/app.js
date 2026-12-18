@@ -161,17 +161,25 @@ class KovaApp {
     }
   }
 
-  updateSidebarBadges() {
-    // Update reports badge count (New reports)
-    const newReports = this.store.data.reports.filter(r => r.status === 'New').length;
+  async updateSidebarBadges() {
+    // Update reports badge count (pending/new reports from the backend)
     const reportBadgeEl = document.getElementById('sidebar-reports-badge');
-    if (reportBadgeEl) {
-      if (newReports > 0) {
-        reportBadgeEl.textContent = newReports;
+    if (!reportBadgeEl) return;
+    if (!this.store.state.isAuthenticated) {
+      reportBadgeEl.style.display = 'none';
+      return;
+    }
+    try {
+      const payload = await this.store.apiFetch('/admin/reports?limit=1&status=PENDING');
+      const pending = payload.total ?? 0;
+      if (pending > 0) {
+        reportBadgeEl.textContent = pending;
         reportBadgeEl.style.display = 'inline-block';
       } else {
         reportBadgeEl.style.display = 'none';
       }
+    } catch (e) {
+      reportBadgeEl.style.display = 'none';
     }
   }
 
@@ -321,21 +329,32 @@ class KovaApp {
     }
   }
 
-  // Activate or Deactivate Reported Product / Property Listing
-  setListingStatus(listingId, newStatus) {
-    const res = this.store.updateListingStatus(listingId, newStatus);
-    if (res.success) {
-      const toastType = newStatus === 'Inactive' ? 'info' : 'success';
-      this.showToast(res.message, toastType);
-
+  // Take down or restore a reported product / property listing via the
+  // backend admin post endpoints. A reason (min 3 chars) is required by the
+  // API for both actions and is recorded in the audit log.
+  async setListingStatus(listingId, newStatus) {
+    const isRemove = newStatus === 'Inactive';
+    const reason = window.prompt(
+      isRemove
+        ? 'Reason for taking down this listing (required, recorded in the audit log):'
+        : 'Reason for restoring this listing (required, recorded in the audit log):'
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      this.showToast('A reason of at least 3 characters is required.', 'error');
+      return;
+    }
+    try {
+      await this.store.apiFetch(`/admin/posts/${encodeURIComponent(listingId)}/${isRemove ? 'remove' : 'restore'}`, {
+        method: 'POST',
+        body: { reason: reason.trim() },
+      });
+      this.showToast(isRemove ? 'Listing taken down.' : 'Listing restored.', isRemove ? 'info' : 'success');
       if (window.reportModal && window.reportModal.currentReportId) {
         window.reportModal.open(window.reportModal.currentReportId);
       }
-      if (window.userModal && window.userModal.currentUserId) {
-        window.userModal.open(window.userModal.currentUserId);
-      }
-    } else {
-      this.showToast(res.message, 'error');
+    } catch (err) {
+      this.showToast(err.message || 'Listing action failed.', 'error');
     }
   }
 
@@ -352,7 +371,7 @@ class KovaApp {
 
     toast.innerHTML = `
       <span style="font-size: 1.1rem;">${icon}</span>
-      <span style="flex: 1;">${message}</span>
+      <span style="flex: 1;">${escHtml(message)}</span>
       <button style="color: var(--text-subtle); padding: 4px; font-size: 0.9rem;" onclick="this.parentElement.remove()">✕</button>
     `;
 
