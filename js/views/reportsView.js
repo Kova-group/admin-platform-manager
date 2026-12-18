@@ -25,12 +25,13 @@ const REPORT_STATUS_OPTIONS = [
   ['RESOLVED', 'Resolved'],
   ['DISMISSED', 'Dismissed'],
   ['CLOSED', 'Closed'],
+  ['ESCALATED', 'Escalated'],
   ['REOPENED', 'Reopened'],
 ];
 
 const REPORT_STATUS_LABELS_VIEW = {
   PENDING: 'New', IN_REVIEW: 'Under Review', RESOLVED: 'Resolved',
-  DISMISSED: 'Dismissed', CLOSED: 'Closed', REOPENED: 'Reopened',
+  DISMISSED: 'Dismissed', CLOSED: 'Closed', ESCALATED: 'Escalated', REOPENED: 'Reopened',
 };
 
 class ReportsView {
@@ -38,16 +39,17 @@ class ReportsView {
     this.store = store;
     this.container = document.getElementById('view-reports');
     this.currentSubTab = 'reports'; // 'reports' | 'ratings'
-    this.filters = { search: '', targetType: 'all', tag: 'all', status: 'all' };
+    this.filters = { search: '', targetType: 'all', tag: 'all', status: 'all', reportedId: '' };
     this.page = 1;
     this.reportsState = { status: 'loading', items: [], total: 0, hasNext: false, error: '' };
-    this.counts = { total: null, PENDING: null, IN_REVIEW: null, RESOLVED: null, DISMISSED: null, user: null, post: null };
+    this.counts = { total: null, PENDING: null, IN_REVIEW: null, RESOLVED: null, DISMISSED: null, ESCALATED: null, user: null, post: null };
     this.reviewFilters = { search: '', moderationStatus: 'all', rating: 'all' };
     this.reviewsPage = 1;
     this.reviewsState = { status: 'idle', items: [], total: 0, hasNext: false, error: '' };
     this._dirty = true;
     this._dirtyReviews = true;
     this._searchTimer = null;
+    this.alertsState = { status: 'idle', items: [] };
   }
 
   reload() {
@@ -86,6 +88,7 @@ class ReportsView {
     if (this.filters.tag !== 'all') params.set('tag', this.filters.tag);
     if (this.filters.targetType === 'user') params.set('targetType', 'user');
     if (this.filters.targetType === 'product' || this.filters.targetType === 'property') params.set('targetType', 'post');
+    if (this.filters.reportedId) params.set('reportedId', this.filters.reportedId);
     try {
       const payload = await this.store.apiFetch(`/admin/reports?${params.toString()}`);
       let items = Array.isArray(payload.data) ? payload.data : [];
@@ -95,6 +98,7 @@ class ReportsView {
       if (this.filters.targetType === 'property') items = items.filter((r) => r.post && r.post.property && !r.post.product);
       this.reportsState = { status: 'ready', items, total: payload.total ?? items.length, hasNext: payload.hasNext === true, error: '' };
       this.loadCounts();
+      this.loadAlerts();
     } catch (err) {
       this.reportsState = { status: 'error', items: [], total: 0, hasNext: false, error: err.message || 'Failed to load reports.' };
     }
@@ -108,6 +112,7 @@ class ReportsView {
       ['IN_REVIEW', '/admin/reports?limit=1&status=IN_REVIEW'],
       ['RESOLVED', '/admin/reports?limit=1&status=RESOLVED'],
       ['DISMISSED', '/admin/reports?limit=1&status=DISMISSED'],
+      ['ESCALATED', '/admin/reports?limit=1&status=ESCALATED'],
       ['user', '/admin/reports?limit=1&targetType=user'],
       ['post', '/admin/reports?limit=1&targetType=post'],
     ];
@@ -116,6 +121,34 @@ class ReportsView {
       if (r.status === 'fulfilled') this.counts[keys[i][0]] = r.value.total ?? 0;
     });
     if (this.currentSubTab === 'reports') this.render();
+  }
+
+  // Threshold alerts (#7): reported users at/above the open-report threshold.
+  // Derived server-side at read time; clicking an alert filters the inbox.
+  // Results live in render state so concurrent re-renders (counts, filters)
+  // cannot wipe the chips.
+  async loadAlerts() {
+    this.alertsState = { status: 'loading', items: [] };
+    try {
+      const payload = await this.store.apiFetch('/admin/reports/alerts?threshold=5');
+      this.alertsState = { status: 'ready', items: (payload.data && payload.data.alerts) || [] };
+    } catch (e) {
+      this.alertsState = { status: 'error', items: [] };
+    }
+    if (this.currentSubTab === 'reports') this.render();
+  }
+
+  alertsHtml() {
+    const alerts = this.alertsState.items || [];
+    if (!alerts.length) return '';
+    return `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+        <span style="font-size:0.8rem;font-weight:700;color:#9a3412;">⚠ Repeat reports (≥5 open):</span>
+        ${alerts.map((a) => `
+          <button type="button" class="btn btn-outline btn-sm" data-alert-reported="${escHtml(a.reportedId)}" title="Filter reports against this user">
+            ${escHtml(a.user ? a.user.name || a.user.username || a.reportedId : a.reportedId)} — ${escHtml(String(a.openReports))} open
+          </button>`).join('')}
+      </div>`;
   }
 
   async loadReviews() {
@@ -207,6 +240,7 @@ class ReportsView {
 
     if (this.currentSubTab === 'reports' && this._dirty) this.loadReports();
     if (this.currentSubTab === 'ratings' && this._dirtyReviews) this.loadReviews();
+    if (this.currentSubTab === 'reports' && this.alertsState.status === 'idle') this.loadAlerts();
   }
 
   pill(label, value, count) {
@@ -229,6 +263,8 @@ class ReportsView {
     }
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / 20));
     return `
+      <div id="reports-alerts">${this.alertsHtml()}</div>
+      ${f.reportedId ? `<div style="margin-bottom:12px;"><span style="font-size:0.8rem;color:var(--text-muted);">Filtered to reported user </span><button type="button" class="btn btn-outline btn-sm" id="btn-clear-reported">✕ ${escHtml(f.reportedId)}</button></div>` : ''}
       <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
         ${this.pill('All Targets', 'all', this.counts.total)}
         ${this.pill('User Reports', 'user', this.counts.user)}
@@ -374,7 +410,15 @@ class ReportsView {
 
     const resetBtn = q('#btn-reset-report-filters');
     if (resetBtn) resetBtn.addEventListener('click', () => {
-      this.filters = { search: '', targetType: 'all', tag: 'all', status: 'all' };
+      this.filters = { search: '', targetType: 'all', tag: 'all', status: 'all', reportedId: '' };
+      this.page = 1;
+      this._dirty = true;
+      this.render();
+    });
+
+    const clearReported = q('#btn-clear-reported');
+    if (clearReported) clearReported.addEventListener('click', () => {
+      this.filters.reportedId = '';
       this.page = 1;
       this._dirty = true;
       this.render();
@@ -416,10 +460,20 @@ class ReportsView {
     if (retryReports) retryReports.addEventListener('click', () => { this._dirty = true; this.render(); });
     const clearFilters = q('#btn-clear-report-filters');
     if (clearFilters) clearFilters.addEventListener('click', () => {
-      this.filters = { search: '', targetType: 'all', tag: 'all', status: 'all' };
+      this.filters = { search: '', targetType: 'all', tag: 'all', status: 'all', reportedId: '' };
       this.page = 1;
       this._dirty = true;
       this.render();
+    });
+
+    qa('[data-alert-reported]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.filters.reportedId = btn.getAttribute('data-alert-reported');
+        this.page = 1;
+        this._dirty = true;
+        this.render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
     });
 
     qa('[data-open-report]').forEach((btn) => {

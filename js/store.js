@@ -77,6 +77,9 @@ class KovaStore {
     const token = localStorage.getItem('kova_admin_token');
     const res = await fetch(`${this.apiBase}${path}`, {
       method,
+      // httpOnly cookie session alongside the Bearer token (cookie wins
+      // server-side only when no Bearer header is sent).
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),

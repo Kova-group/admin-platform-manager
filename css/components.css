@@ -276,6 +276,15 @@
   background-color: #7e22ce;
 }
 
+.status-escalated {
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fed7aa;
+}
+.status-escalated::before {
+  background-color: #ea580c;
+}
+
 .status-visible {
   background: var(--status-completed-bg);
   color: var(--status-completed);

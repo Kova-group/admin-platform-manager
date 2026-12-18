@@ -9,6 +9,7 @@
 const REPORT_STATUS_LABELS = {
   PENDING: 'New',
   IN_REVIEW: 'Under Review',
+  ESCALATED: 'Escalated',
   RESOLVED: 'Resolved',
   DISMISSED: 'Dismissed',
   CLOSED: 'Closed',
@@ -17,12 +18,13 @@ const REPORT_STATUS_LABELS = {
 
 // Mirrors ALLOWED_TRANSITIONS in kova-backend src/Admin/Reports.
 const REPORT_TRANSITIONS = {
-  PENDING: ['IN_REVIEW', 'RESOLVED', 'DISMISSED'],
-  IN_REVIEW: ['RESOLVED', 'DISMISSED', 'CLOSED'],
+  PENDING: ['IN_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED'],
+  IN_REVIEW: ['ESCALATED', 'RESOLVED', 'DISMISSED', 'CLOSED'],
+  ESCALATED: ['IN_REVIEW', 'RESOLVED', 'DISMISSED', 'CLOSED'],
   RESOLVED: ['REOPENED'],
   DISMISSED: ['REOPENED'],
   CLOSED: ['REOPENED'],
-  REOPENED: ['IN_REVIEW', 'RESOLVED', 'DISMISSED'],
+  REOPENED: ['IN_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED'],
 };
 
 class ReportModal {
@@ -83,17 +85,44 @@ class ReportModal {
     el.style.display = message ? 'block' : 'none';
   }
 
+  async loadAssignees(report) {
+    const select = this.drawerEl.querySelector('#report-assignee-updater');
+    if (!select) return;
+    const currentId = report.assigneeId || '';
+    try {
+      const [admins, moderators] = await Promise.all([
+        this.store.apiFetch('/admin/users?role=ADMIN&limit=50'),
+        this.store.apiFetch('/admin/users?role=MODERATOR&limit=50'),
+      ]);
+      const merged = new Map();
+      for (const list of [admins.data || [], moderators.data || []]) {
+        for (const u of list) merged.set(u.id, u);
+      }
+      const label = (u) => `${this.personName(u)}${u.username ? ' (@' + u.username + ')' : ''} · ${u.role || ''}`;
+      select.innerHTML = `<option value="">${currentId ? 'Keep current assignee' : 'Unassigned'}</option>` +
+        [...merged.values()].map((u) => `<option value="${escHtml(u.id)}">${escHtml(label(u))}</option>`).join('');
+      select.value = '';
+    } catch (err) {
+      select.innerHTML = `<option value="">Assignees unavailable</option>`;
+      select.value = '';
+    }
+  }
+
   async applyStatus() {
     if (!this.currentReportId || !this._report) return;
     const select = this.drawerEl.querySelector('#report-status-updater');
+    const assigneeSelect = this.drawerEl.querySelector('#report-assignee-updater');
     const reasonInput = this.drawerEl.querySelector('#report-reason-input');
     const status = select ? select.value : '';
+    const assigneeId = assigneeSelect ? assigneeSelect.value : '';
     const reason = reasonInput ? reasonInput.value.trim() : '';
-    if (!status || status === this._report.status) {
-      this.showDrawerError('Choose a different status to apply a change.');
+    const statusChanged = Boolean(status && status !== this._report.status);
+    const assigneeChanged = Boolean(assigneeId && assigneeId !== (this._report.assigneeId || ''));
+    if (!statusChanged && !assigneeChanged) {
+      this.showDrawerError('Choose a new status and/or assignee to apply a change.');
       return;
     }
-    if ((status === 'RESOLVED' || status === 'DISMISSED') && reason.length < 3) {
+    if (statusChanged && (status === 'RESOLVED' || status === 'DISMISSED') && reason.length < 3) {
       this.showDrawerError('A reason of at least 3 characters is required to resolve or dismiss this report.');
       return;
     }
@@ -103,9 +132,13 @@ class ReportModal {
     try {
       await this.store.apiFetch(`/admin/reports/${encodeURIComponent(this.currentReportId)}`, {
         method: 'PATCH',
-        body: { status, ...(reason ? { reason } : {}) },
+        body: {
+          ...(statusChanged ? { status } : {}),
+          ...(assigneeChanged ? { assigneeId } : {}),
+          ...(reason ? { reason } : {}),
+        },
       });
-      window.app.showToast(`Report moved to ${REPORT_STATUS_LABELS[status] || status}.`, 'success');
+      window.app.showToast(statusChanged ? `Report moved to ${REPORT_STATUS_LABELS[status] || status}.` : 'Assignee updated.', 'success');
       if (reasonInput) reasonInput.value = '';
       if (window.app && typeof window.app.updateSidebarBadges === 'function') window.app.updateSidebarBadges();
       if (window.app && window.app.views && window.app.views.reports && typeof window.app.views.reports.reload === 'function') {
@@ -190,6 +223,9 @@ class ReportModal {
     let detail = '';
     if (entry.action === 'report.status') {
       detail = `${escHtml(REPORT_STATUS_LABELS[before.status] || before.status || '')} → ${escHtml(REPORT_STATUS_LABELS[after.status] || after.status || '')}`;
+      if (after.assigneeId) detail += ` · assigned to ${escHtml(after.assigneeId)}`;
+    } else if (entry.action === 'report.assign') {
+      detail = `Assignee: ${escHtml(before.assigneeId || 'none')} → ${escHtml(after.assigneeId || 'none')}`;
     } else if (entry.action === 'report.note') {
       detail = escHtml(after.note || '');
     }
@@ -232,10 +268,17 @@ class ReportModal {
     const select = this.drawerEl.querySelector('#report-status-updater');
     if (select) {
       const allowed = REPORT_TRANSITIONS[report.status] || [];
-      select.innerHTML = `<option value="${escHtml(report.status)}" disabled>${escHtml(statusLabel)} (current)</option>` +
+      select.innerHTML = `<option value="">Keep ${escHtml(statusLabel)}</option>` +
         allowed.map((s) => `<option value="${escHtml(s)}">${escHtml(REPORT_STATUS_LABELS[s] || s)}</option>`).join('');
-      select.value = allowed[0] || report.status;
+      select.value = '';
     }
+    const assigneeLine = this.drawerEl.querySelector('#report-assignee-current');
+    if (assigneeLine) {
+      assigneeLine.textContent = report.assignee
+        ? `Assignee: ${this.personName(report.assignee)}${report.assignee.username ? ' (@' + report.assignee.username + ')' : ''}`
+        : 'Assignee: none';
+    }
+    this.loadAssignees(report);
     this.syncReasonHint();
     this.showDrawerError('');
 

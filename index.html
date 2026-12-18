@@ -321,9 +321,12 @@
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <label for="report-status-updater" class="sr-only" style="position:absolute;left:-9999px;">Case status</label>
               <select id="report-status-updater" class="select-custom"></select>
-              <button type="button" id="report-status-apply" class="btn btn-primary btn-sm">Apply Status</button>
+              <label for="report-assignee-updater" class="sr-only" style="position:absolute;left:-9999px;">Assignee</label>
+              <select id="report-assignee-updater" class="select-custom"></select>
+              <button type="button" id="report-status-apply" class="btn btn-primary btn-sm">Apply</button>
             </div>
           </div>
+          <div id="report-assignee-current" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;"></div>
           <div style="margin-top: 12px;">
             <label for="report-reason-input" style="display: block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--text-subtle); margin-bottom: 6px;">Reason <span id="report-reason-hint">(required to resolve or dismiss; recorded in the audit log)</span></label>
             <textarea id="report-reason-input" rows="2" maxlength="1000" placeholder="Why is this decision being made?" style="width: 100%; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 8px 10px; font: inherit; font-size: 0.85rem; resize: vertical;"></textarea>
