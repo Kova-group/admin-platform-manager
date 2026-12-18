@@ -1,0 +1,416 @@
+/** Shapes returned by the Kova backend admin API (see docs/admin-revamp-audit.md). */
+
+export interface Plan {
+  id: string;
+  name: string;
+  type?: string;
+  price?: string;
+  currency?: string;
+  billingInterval?: string;
+  isActive?: boolean;
+  [key: string]: unknown;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  [key: string]: unknown;
+}
+
+export interface AdminUserListItem {
+  id: string;
+  name: string;
+  email: string;
+  phoneNumber: string | null;
+  username: string | null;
+  profilePicture: string | null;
+  role: string;
+  accountStatus: 'active' | 'suspended' | 'blocked';
+  createdAt: string;
+  isVerified: boolean;
+  subscription: { planId: string; planName: string; endDate: string | null } | null;
+  category: { id: string; name: string } | null;
+  rating: number | null;
+  ratingCount: number;
+  followerCount: number;
+  dealsCount: number;
+  reportsCount: number;
+  listingsCount: number;
+  activeListingsCount: number;
+  transactionsCount: number;
+  totalTxValue: string;
+}
+
+export interface AdminUserDetail {
+  id: string;
+  name: string;
+  email: string;
+  phoneNumber: string | null;
+  firstname: string | null;
+  lastname: string | null;
+  username: string | null;
+  profilePicture: string | null;
+  role: string;
+  accountStatus: 'active' | 'suspended' | 'blocked';
+  suspendedAt: string | null;
+  suspensionReason: string | null;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  profileCompleted: boolean;
+  isOnline: boolean;
+  lastSeen: string | null;
+  createdAt: string;
+  updatedAt: string;
+  location: { town?: string; county?: string; state?: string; country?: string; formattedName?: string } | null;
+  merchant: {
+    isVerified: boolean;
+    ratingAvg: number | null;
+    ratingCount: number;
+    followerCount: number;
+    dealsCount: number;
+    reportsCount: number;
+    category: { id: string; name: string } | null;
+  } | null;
+  subscription: {
+    id: string;
+    planId: string;
+    planName: string;
+    price: string;
+    currency: string;
+    status: string;
+    startDate: string | null;
+    endDate: string | null;
+  } | null;
+  stats: {
+    totalListings: number;
+    activeListings: number;
+    totalTransactions: number;
+    transactions: Array<{ status: string; count: number; totalAmount: string }>;
+  };
+}
+
+export interface UserListing {
+  id: string;
+  status?: string;
+  moderationStatus?: string;
+  visibility?: string;
+  isDeleted?: boolean;
+  createdAt?: string;
+  category?: { id: string; name: string } | null;
+  product?: { productName?: string; price?: unknown } | null;
+  property?: { listingName?: string } | null;
+  [key: string]: unknown;
+}
+
+export interface UserTransaction {
+  id: string;
+  type?: string;
+  status?: string;
+  amount?: string;
+  currency?: string;
+  createdAt?: string;
+  post?: { id: string; product?: { productName?: string } | null; property?: { listingName?: string } | null } | null;
+  [key: string]: unknown;
+}
+
+export interface UserReview {
+  id: string;
+  rating: number;
+  comment: string | null;
+  moderationStatus?: string;
+  createdAt?: string;
+  reviewer?: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null } | null;
+  post?: { id: string; product?: { productName?: string } | null; property?: { listingName?: string } | null } | null;
+  [key: string]: unknown;
+}
+
+export interface UserReport {
+  id: string;
+  reason: string;
+  status: string;
+  tag?: string[];
+  postId?: string | null;
+  createdAt?: string;
+  reporter?: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null } | null;
+  [key: string]: unknown;
+}
+
+export interface SubscriptionHistoryEntry {
+  id: string;
+  subscriptionId: string;
+  previousSubscription: string | null;
+  newSubscription: string | null;
+  dateChanged: string;
+  adminName: string | null;
+  adminId: string;
+  reason: string | null;
+  action: string;
+}
+
+export interface TransactionSummary {
+  id: string;
+  type: string;
+  status: string;
+  amount: string;
+  platformCharge: string;
+  transactionCharge?: string;
+  currency: string;
+  createdAt: string;
+  payerId?: string | null;
+  payeeId?: string | null;
+  postId?: string | null;
+  payer: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
+  payee: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
+  listingName: string | null;
+  paymentGateway?: { provider: string; providerRef: string; status: string } | null;
+}
+
+export interface TransactionDetail extends TransactionSummary {
+  events?: Array<{ id: string; eventType: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>;
+  referralEarning?: { id: string; amount: string; currency: string; status: string } | null;
+}
+
+export interface ReportParty {
+  id: string;
+  firstname?: string | null;
+  lastname?: string | null;
+  username?: string | null;
+  profilePicture?: string | null;
+}
+
+export interface ReportPost {
+  id: string;
+  slug?: string | null;
+  description?: string | null;
+  status?: string;
+  moderationStatus?: string;
+  visibility?: string;
+  isDeleted?: boolean;
+  product?: { productName?: string } | null;
+  property?: { listingName?: string } | null;
+}
+
+export interface ReportItem {
+  id: string;
+  reason: string;
+  status: string;
+  tag: string[];
+  postId: string | null;
+  reportedId?: string;
+  reporterId?: string | null;
+  reporter: ReportParty | null;
+  reported: ReportParty | null;
+  assigneeId?: string | null;
+  assignee?: (ReportParty & { role?: string }) | null;
+  post: ReportPost | null;
+  targetType: 'post' | 'user';
+  targetId: string | null;
+  createdAt: string;
+  resolverId?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ReportHistoryEntry {
+  id: string;
+  action: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string | null;
+  createdAt: string;
+  actor: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; role?: string } | null;
+}
+
+export interface ReviewItem {
+  id: string;
+  rating: number;
+  comment: string | null;
+  moderationStatus: string;
+  merchantId: string;
+  postId: string | null;
+  reviewer: ReportParty | null;
+  merchant: {
+    id: string;
+    ratingAvg?: number | null;
+    user?: { firstname?: string | null; lastname?: string | null; username?: string | null } | null;
+  } | null;
+  post: ReportPost | null;
+  targetType: 'post' | 'merchant';
+  targetId: string | null;
+  createdAt: string;
+  [key: string]: unknown;
+}
+
+export interface AnalyticsOverview {
+  from: string;
+  to: string;
+  rollupDays: number;
+  partialHistory: boolean;
+  totals: {
+    grossKobo: string;
+    platformRevenueKobo: string;
+    orders: number;
+    paidOrders: number;
+    paidConversion: number;
+    newUsers: number;
+    newMerchants: number;
+    activeUsersApprox: number;
+    views: number;
+    clicks: number;
+    saves: number;
+    chats: number;
+    webViews: number;
+    handoffClicks: number;
+    events: number;
+  };
+  current: {
+    totalUsers: number;
+    totalMerchants: number;
+    activeListings: number;
+    activeSubscriptions: number;
+    activeSubscriptionsByPlan: Array<{ planId: string; planName: string | null; count: number }>;
+  };
+}
+
+export type ChartMetric = 'value' | 'volume' | 'revenue' | 'profit';
+
+export interface ChartPoint {
+  label: string;
+  volume: number;
+  value: string;
+  revenue: string;
+  profit: string;
+  metricValue: number | string;
+}
+
+export interface TopMerchant {
+  merchantId: string;
+  grossKobo: string;
+  orders: number;
+  paidOrders: number;
+  views: number;
+  clicks: number;
+  merchant: {
+    isVerified: boolean;
+    ratingAvg: number | null;
+    user: { firstname?: string | null; lastname?: string | null; username?: string | null; email?: string; profilePicture?: string | null } | null;
+    category: { id: string; name: string } | null;
+  } | null;
+}
+
+export interface TopCategory {
+  categoryId: string;
+  categoryName: string | null;
+  listingsCount: number;
+  views: number;
+  clicks: number;
+  paidOrders: number;
+  grossKobo: string;
+}
+
+export interface FunnelStage {
+  stage: string;
+  count: number;
+  rateFromViews?: number;
+}
+
+export interface Funnel {
+  from: string;
+  to: string;
+  stages: FunnelStage[];
+  overallPaidRate: number;
+}
+
+export interface SearchResults {
+  users: Array<{
+    id: string;
+    name: string;
+    username: string | null;
+    email: string;
+    profilePicture: string | null;
+    role: string;
+  }>;
+  listings: Array<{
+    id: string;
+    title: string | null;
+    listingType: string | null;
+    status: string;
+    moderationStatus: string;
+    merchantId: string | null;
+  }>;
+  transactions: Array<{
+    id: string;
+    type: string;
+    status: string;
+    amount: string;
+    currency: string;
+    createdAt: string;
+    listingName: string | null;
+  }>;
+  reports: Array<{
+    id: string;
+    reason: string;
+    status: string;
+    tag: string[];
+    postId: string | null;
+    reportedId: string;
+    createdAt: string;
+  }>;
+}
+
+export const REPORT_STATUS_LABELS: Record<string, string> = {
+  PENDING: 'New',
+  IN_REVIEW: 'Under Review',
+  ESCALATED: 'Escalated',
+  RESOLVED: 'Resolved',
+  DISMISSED: 'Dismissed',
+  CLOSED: 'Closed',
+  REOPENED: 'Reopened',
+};
+
+/** Mirrors ALLOWED_TRANSITIONS in kova-backend src/Admin/Reports/admin.reports.controller.ts */
+export const REPORT_TRANSITIONS: Record<string, string[]> = {
+  PENDING: ['IN_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED'],
+  IN_REVIEW: ['ESCALATED', 'RESOLVED', 'DISMISSED', 'CLOSED'],
+  ESCALATED: ['IN_REVIEW', 'RESOLVED', 'DISMISSED', 'CLOSED'],
+  RESOLVED: ['REOPENED'],
+  DISMISSED: ['REOPENED'],
+  CLOSED: ['REOPENED'],
+  REOPENED: ['IN_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED'],
+};
+
+export interface ReportAlert {
+  reportedId: string;
+  openReports: number;
+  user: {
+    id: string;
+    name: string | null;
+    username: string | null;
+    profilePicture: string | null;
+    reportsCount: number;
+    ratingAvg: number | null;
+    ratingCount: number;
+  } | null;
+}
+
+export const REPORT_TAG_OPTIONS: Array<[string, string]> = [
+  ['all', 'All Categories'],
+  ['SCAM', 'Fraud / Scam'],
+  ['FAKE_LISTING', 'Fake Listing'],
+  ['ABUSE', 'Abuse / Harassment'],
+  ['SPAM', 'Spam'],
+  ['PAYMENT_ISSUES', 'Payment Issues'],
+  ['UNAUTHORIZED_CHARGES', 'Unauthorized Charges'],
+  ['PROPERTY_NOT_AS_DESCRIBED', 'Property Not as Described'],
+  ['OTHER', 'Other'],
+];
+
+export const REPORT_STATUS_OPTIONS: Array<[string, string]> = [
+  ['all', 'All Statuses'],
+  ['PENDING', 'New'],
+  ['IN_REVIEW', 'Under Review'],
+  ['ESCALATED', 'Escalated'],
+  ['RESOLVED', 'Resolved'],
+  ['DISMISSED', 'Dismissed'],
+  ['CLOSED', 'Closed'],
+  ['REOPENED', 'Reopened'],
+];

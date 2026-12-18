@@ -2,3 +2,25 @@
 .DS_Store
 Thumbs.db
 
+# Next.js build output
+.next/
+out/
+
+# Dependencies
+node_modules/
+
+# Local env files (keep .env.example)
+.env*
+!.env.example
+
+# Playwright artifacts
+test-results/
+playwright-report/
+.playwright-mcp/
+
+# Logs
+*.log
+
+# TypeScript incremental build info / local screenshots
+*.tsbuildinfo
+media/
