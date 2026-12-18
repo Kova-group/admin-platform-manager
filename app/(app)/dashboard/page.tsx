@@ -193,15 +193,22 @@ export default function DashboardPage() {
         apiFetch<ApiEnvelope<Funnel>>(`/admin/analytics/funnel${qs(rangeQs)}`, { signal }),
       ]);
       const [overview, chart, vendors, agents, categories, recentTx, funnel] = settled;
+      const asArray = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
       const next: DashData = {
         overview: overview.status === 'fulfilled' ? overview.value.data : null,
-        chart: chart.status === 'fulfilled' ? (chart.value.data.series ?? []) : [],
-        vendors: vendors.status === 'fulfilled' ? (vendors.value.data ?? []) : [],
-        agents: agents.status === 'fulfilled' ? (agents.value.data ?? []) : [],
-        categories: categories.status === 'fulfilled' ? (categories.value.data ?? []) : [],
-        recentTx: recentTx.status === 'fulfilled' ? (recentTx.value.data ?? []) : [],
-        funnel: funnel.status === 'fulfilled' ? funnel.value.data : null,
+        chart: chart.status === 'fulfilled' ? asArray<ChartPoint>(chart.value.data?.series) : [],
+        vendors: vendors.status === 'fulfilled' ? asArray<TopMerchant>(vendors.value.data) : [],
+        agents: agents.status === 'fulfilled' ? asArray<TopMerchant>(agents.value.data) : [],
+        categories: categories.status === 'fulfilled' ? asArray<TopCategory>(categories.value.data) : [],
+        recentTx: recentTx.status === 'fulfilled' ? asArray<TransactionSummary>(recentTx.value.data) : [],
+        funnel:
+          funnel.status === 'fulfilled' && funnel.value.data && Array.isArray(funnel.value.data.stages)
+            ? funnel.value.data
+            : null,
       };
+      if (next.overview?.current && !Array.isArray(next.overview.current.activeSubscriptionsByPlan)) {
+        next.overview.current.activeSubscriptionsByPlan = [];
+      }
       if (!next.overview) {
         const firstError = settled.find((s) => s.status === 'rejected');
         if (firstError && firstError.status === 'rejected') {

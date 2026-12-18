@@ -138,11 +138,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <div className="nav-section-title" style={{ marginTop: 20 }}>Platform Quick-Tools</div>
 
-          <button type="button" className="nav-item" onClick={() => setSearchOpen(true)}>
-            <span className="nav-item-icon">
-              <SearchIcon size={18} />
+          <button
+            type="button"
+            className="nav-item nav-search-trigger"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search anything (Control K)"
+          >
+            <span className="nav-search-icon" aria-hidden="true">
+              <SearchIcon size={16} />
             </span>
-            <span>Search Anything</span>
+            <span className="nav-search-text">
+              <span className="nav-search-label">Search Anything</span>
+              <span className="nav-search-hint">Users · listings · txns</span>
+            </span>
             <kbd>Ctrl+K</kbd>
           </button>
 

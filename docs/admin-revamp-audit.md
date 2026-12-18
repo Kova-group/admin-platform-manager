@@ -91,3 +91,48 @@ Port the existing design tokens/classes into `app/globals.css`, fixing the defec
 in place. Wire every screen to the real API contracts listed here; where the backend has
 no equivalent (mock "recent activity" feed), substitute the real funnel endpoint and note it.
 Legacy static files are removed after migration (preserved in git history from 8d513fb).
+
+## 3. Migration outcome (2026-12-18)
+
+Implemented in commits `15c4764` (+ tests commit next) on `feat/admin-platform-revamp`:
+
+- **Next.js 16.5.3 + React 19.3.1 + TypeScript**, pnpm, App Router, static export
+  (`output: 'export'`) so the existing "serve static files" deployment model still works.
+  Routes: `/` → redirect, `/login`, `/dashboard`, `/users`, `/reports`.
+- **Design preserved**: incumbent tokens/classes ported to `app/globals.css`; Plus Jakarta
+  Sans now via `next/font` (self-hosted). Fixes applied in place: visible `:focus-visible`
+  rings, 40px minimum targets, AA contrast for muted/subtle text and the reports badge,
+  `prefers-reduced-motion`, 2-column stat grids at ≤480px, wrap-instead-of-clip timeframe
+  chips, `min(…,100vw)` drawers, `92dvh` dialogs, lower label floor raised to 11px+,
+  pulse/glow decorations removed.
+- **Real API everywhere**: Dashboard (analytics overview/chart/top-merchants/top-categories/
+  funnel/recent-transactions), Users (list/detail/tabs/moderation/subscription assign),
+  Settings (platform fee GET/PATCH with audited reason), global search
+  (`GET /admin/search`), transaction detail, Reports/Reviews incl. the newer backend
+  contract landed mid-migration by a parallel session (`ESCALATED` status, report
+  assignees, `GET /admin/reports/alerts` threshold chips, httpOnly-cookie-compatible
+  `credentials:'include'`). Kobo amounts formatted from BigInt strings exactly.
+  Mock-only "recent activity" feed replaced by the real engagement funnel.
+- **A11y**: real buttons/links everywhere (no `div onClick`), labelled filters, tab
+  semantics with `aria-selected`, dialog focus trap + Escape + focus restore + scroll lock,
+  keyboard-accessible chart points with sr-only data table, inline reason forms replacing
+  `window.prompt()`, live-region toasts, debounced search that never remounts inputs.
+- **Icons**: Hugeicons (`@hugeicons/react`, stroke-rounded free set).
+- **Impeccable detector**: clean on the new code. Three incumbent-identity patterns are
+  waived in `.impeccable/config.json` with reasons: Plus Jakarta Sans (brand font),
+  active-nav side stripe + purple metric accent (documented identity from baseline
+  screenshots). Legacy `index.html` findings belong to the superseded static app.
+
+### Deferred / concurrent-session note
+A parallel session was actively editing the legacy static files (and the backend
+`feat/reports-reviews` branch) during this migration — `ESCALATED`/assignee/alerts/
+cookie-auth landed there mid-flight and was ported above. The legacy files
+(`js/`, `css/`, `index.html`, `*.ps1`) were therefore **not deleted** in this branch;
+they remain tracked until the parallel session's work settles, then they can be
+removed in one follow-up commit (the Next.js app does not reference them).
+
+### Production API note
+`https://api.kovadml.com/api/v1` was reachable at migration time (unauthenticated
+admin routes correctly return 401). Whether production runs backend commit `239b7e1`
+(ESCALATED/assignees/alerts) could not be verified without admin credentials; the UI
+surfaces server errors per-section if a deployed endpoint lags the contract.
