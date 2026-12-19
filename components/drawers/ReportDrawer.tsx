@@ -104,8 +104,9 @@ export function ReportDrawer({ reportId, onClose }: ReportDrawerProps) {
 
   const [assigneeId, setAssigneeId] = useState('');
   const assigneesQuery = useAsyncData<Array<{ id: string; name: string; username: string | null; role: string }>>(
-    'assignees',
+    open ? 'assignees' : 'off',
     async (signal) => {
+      if (!open) return [];
       const [admins, moderators] = await Promise.all([
         apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'ADMIN', limit: 50 })}`, { signal }),
         apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'MODERATOR', limit: 50 })}`, { signal }),
