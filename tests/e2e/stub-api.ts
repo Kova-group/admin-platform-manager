@@ -238,7 +238,9 @@ function json(route: Route, body: unknown, status = 200) {
 }
 
 export async function stubApi(page: Page): Promise<void> {
-  await page.route('https://api.kovadml.com/api/v1/**', async (route) => {
+  // Matches the production API origin and any local-backend origin
+  // (NEXT_PUBLIC_KOVA_API_BASE_URL=http://localhost:<port>/api/v1).
+  await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.replace('/api/v1', '');

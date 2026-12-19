@@ -56,7 +56,7 @@ export function UserDrawer({ userId, onClose }: UserDrawerProps) {
     const path =
       tab === 'history'
         ? `/admin/users/${encodeURIComponent(userId)}/subscription-history${qs({ page: 1, limit: 20 })}`
-        : `/admin/users/${encodeURIComponent(userId)}/${tab}${qs({ page: 1, limit: 20 })}`;
+        : `/admin/users/${encodeURIComponent(userId)}/${tab === 'ratings' ? 'reviews' : tab}${qs({ page: 1, limit: 20 })}`;
     const payload = await apiFetch<Paginated<unknown>>(path, { signal });
     return payload.data ?? [];
   });
