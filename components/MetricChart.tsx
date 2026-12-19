@@ -103,7 +103,7 @@ export function MetricChart({ points, metric }: { points: ChartPoint[]; metric: 
               </linearGradient>
             </defs>
             {model.gridLines.map((y, i) => (
-              <line key={i} x1={model.pad.left} x2={width - model.pad.right} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 4" />
+              <line key={i} x1={model.pad.left} x2={width - model.pad.right} y1={y} y2={y} stroke="#94a3b8" strokeDasharray="3 4" />
             ))}
             <path d={model.area} fill={`url(#grad-${gradientId})`} stroke="none" />
             <path d={model.path} fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" />

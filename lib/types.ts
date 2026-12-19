@@ -357,6 +357,85 @@ export interface SearchResults {
   }>;
 }
 
+export interface RetentionData {
+  grain: string;
+  from: string;
+  to: string;
+  cohorts: Array<{
+    cohort: string;
+    size: number;
+    retention: Array<{ offset: number; bucket: string; rate: number }>;
+  }>;
+}
+
+export interface SearchAnalytics {
+  from: string;
+  to: string;
+  totalSearches: number;
+  uniqueActorsApprox: number;
+  bySource: Array<{ source: string | null; count: number }>;
+  byPlatform: Array<{ platform: string; count: number }>;
+  queryLengthBuckets: Record<string, number>;
+  avgResultCount: number | null;
+  resultCountSamples: number;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  before: unknown;
+  after: unknown;
+  reason: string | null;
+  ip?: string | null;
+  createdAt: string;
+  actor: {
+    id: string;
+    firstname?: string | null;
+    lastname?: string | null;
+    username?: string | null;
+    email?: string;
+    role?: string;
+  } | null;
+}
+
+export interface VerificationListItem {
+  merchantId: string;
+  user: {
+    id: string;
+    firstname?: string | null;
+    lastname?: string | null;
+    username?: string | null;
+    email?: string;
+    profilePicture?: string | null;
+    phoneNumber?: string | null;
+  } | null;
+  category: { id: string; name: string } | null;
+  isVerified: boolean;
+  verificationStatus: string;
+  activeSubscription: { id: string; planId: string; planName: string } | null;
+  nin: Record<string, unknown> | null;
+}
+
+export interface VerificationDetail extends VerificationListItem {
+  verification: Record<string, unknown> | null;
+}
+
+export interface CategoryFull {
+  id: string;
+  name: string;
+  type?: string;
+  isRole?: boolean;
+  [key: string]: unknown;
+}
+
+export interface BulkReportResult {
+  succeeded: string[];
+  failed: Array<{ id: string; error: string }>;
+}
+
 export const REPORT_STATUS_LABELS: Record<string, string> = {
   PENDING: 'New',
   IN_REVIEW: 'Under Review',

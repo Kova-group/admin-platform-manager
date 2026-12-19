@@ -346,7 +346,7 @@ export function ReportDrawer({ reportId, onClose }: ReportDrawerProps) {
                 </div>
                 <div>
                   <div className="kicker-label">2. Report Description</div>
-                  <p style={{ fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.55, whiteSpace: 'pre-wrap', background: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 12, overflowWrap: 'anywhere' }}>
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.55, whiteSpace: 'pre-wrap', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 12, overflowWrap: 'anywhere' }}>
                     {report.reason}
                   </p>
                 </div>
