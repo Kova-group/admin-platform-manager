@@ -3,7 +3,7 @@
 import { useMemo, useState, type ComponentType } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { apiFetch, qs, type ApiEnvelope } from '@/lib/api';
+import { apiFetch, downloadCsv, qs, type ApiEnvelope } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { Avatar } from '@/components/Avatar';
@@ -11,6 +11,7 @@ import { ErrorState, EmptyState, SkeletonCards } from '@/components/States';
 import {
   AnalyticsIcon,
   CrownIcon,
+  DownloadIcon,
   MoneyIcon,
   PackageIcon,
   PercentIcon,
@@ -26,6 +27,8 @@ import type {
   ChartMetric,
   ChartPoint,
   Funnel,
+  RetentionData,
+  SearchAnalytics,
   TopCategory,
   TopMerchant,
   TransactionSummary,
@@ -63,9 +66,11 @@ interface DashData {
   categories: TopCategory[];
   recentTx: TransactionSummary[];
   funnel: Funnel | null;
+  retention: RetentionData | null;
+  searchAnalytics: SearchAnalytics | null;
 }
 
-const EMPTY: DashData = { overview: null, chart: [], vendors: [], agents: [], categories: [], recentTx: [], funnel: null };
+const EMPTY: DashData = { overview: null, chart: [], vendors: [], agents: [], categories: [], recentTx: [], funnel: null, retention: null, searchAnalytics: null };
 
 function StatCard({
   title,
@@ -147,7 +152,8 @@ function TopMerchantList({
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { openUser, openTransaction, setFeeOpen } = useUi();
+  const { openUser, openTransaction, setFeeOpen, toast } = useUi();
+  const [retentionGrain, setRetentionGrain] = useState<'week' | 'month'>('week');
 
   const [rangeKey, setRangeKey] = useState<RangeKey>('this_year');
   const [customFrom, setCustomFrom] = useState(monthStartISO());
@@ -180,7 +186,7 @@ export default function DashboardPage() {
   const bucket = daysBetween(range.from, range.to) > 62 ? 'month' : 'day';
 
   const dashQuery = useAsyncData<DashData>(
-    `${range.from}|${range.to}|${bucket}|${metric}|${nonce}`,
+    `${range.from}|${range.to}|${bucket}|${metric}|${nonce}|${retentionGrain}`,
     async (signal) => {
       const rangeQs = { from: range.from, to: range.to };
       const settled = await Promise.allSettled([
@@ -191,8 +197,10 @@ export default function DashboardPage() {
         apiFetch<ApiEnvelope<TopCategory[]>>(`/admin/analytics/top-categories${qs({ ...rangeQs, limit: 5 })}`, { signal }),
         apiFetch<ApiEnvelope<TransactionSummary[]>>(`/admin/dashboard/recent-transactions${qs({ limit: 8 })}`, { signal }),
         apiFetch<ApiEnvelope<Funnel>>(`/admin/analytics/funnel${qs(rangeQs)}`, { signal }),
+        apiFetch<ApiEnvelope<RetentionData>>(`/admin/analytics/retention${qs({ ...rangeQs, grain: retentionGrain })}`, { signal }),
+        apiFetch<ApiEnvelope<SearchAnalytics>>(`/admin/analytics/search${qs(rangeQs)}`, { signal }),
       ]);
-      const [overview, chart, vendors, agents, categories, recentTx, funnel] = settled;
+      const [overview, chart, vendors, agents, categories, recentTx, funnel, retention, searchAnalytics] = settled;
       const asArray = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
       const next: DashData = {
         overview: overview.status === 'fulfilled' ? overview.value.data : null,
@@ -205,6 +213,11 @@ export default function DashboardPage() {
           funnel.status === 'fulfilled' && funnel.value.data && Array.isArray(funnel.value.data.stages)
             ? funnel.value.data
             : null,
+        retention:
+          retention.status === 'fulfilled' && retention.value.data && Array.isArray(retention.value.data.cohorts)
+            ? retention.value.data
+            : null,
+        searchAnalytics: searchAnalytics.status === 'fulfilled' ? (searchAnalytics.value.data ?? null) : null,
       };
       if (next.overview?.current && !Array.isArray(next.overview.current.activeSubscriptionsByPlan)) {
         next.overview.current.activeSubscriptionsByPlan = [];
@@ -404,6 +417,16 @@ export default function DashboardPage() {
                   <h2>Recent Transactions</h2>
                   <p>Latest marketplace transactions across the platform</p>
                 </div>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => downloadCsv(`/admin/transactions/export${qs({ from: range.from, to: range.to })}`, 'transactions-export.csv').catch((err: unknown) => toast(err instanceof Error ? err.message : 'Export failed.', 'error'))}
+                    aria-label="Export transactions as CSV"
+                  >
+                    <DownloadIcon size={15} /> Export CSV
+                  </button>
+                </div>
               </div>
               {data.recentTx.length === 0 ? (
                 <EmptyState title="No transactions yet" message="Recent transactions will appear here once buyers start transacting." />
@@ -424,7 +447,7 @@ export default function DashboardPage() {
                     <tbody>
                       {data.recentTx.map((tx) => (
                         <tr key={tx.id}>
-                          <td style={{ maxWidth: 180, overflowWrap: 'anywhere' }}>{tx.listingName ?? '—'}</td>
+                          <td style={{ minWidth: 170, maxWidth: 280, overflowWrap: 'break-word' }}>{tx.listingName ?? '—'}</td>
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {personName(tx.payer)} → {personName(tx.payee)}
                           </td>
@@ -470,6 +493,114 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <EmptyState title="No funnel data" message="Engagement events will appear here once tracking records them." />
+              )}
+            </div>
+          </div>
+
+          <div className="performers-grid" style={{ marginTop: 24 }}>
+            <div className="dashboard-card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
+                <div className="card-title-group">
+                  <h2>Merchant Retention</h2>
+                  <p>Share of each cohort active again in later {retentionGrain === 'week' ? 'weeks' : 'months'}</p>
+                </div>
+                <div className="card-actions" role="group" aria-label="Retention grain">
+                  {(['week', 'month'] as const).map((grain) => (
+                    <button
+                      key={grain}
+                      type="button"
+                      className={`btn btn-sm ${retentionGrain === grain ? 'btn-primary' : 'btn-outline'}`}
+                      aria-pressed={retentionGrain === grain}
+                      onClick={() => setRetentionGrain(grain)}
+                    >
+                      {grain === 'week' ? 'Weekly' : 'Monthly'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {data.retention && data.retention.cohorts.length > 0 ? (
+                <div className="table-wrapper">
+                  <table className="data-table retention-table">
+                    <caption className="sr-only">Merchant retention by cohort</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Cohort</th>
+                        <th scope="col">Merchants</th>
+                        {data.retention.cohorts[0].retention.map((r) => (
+                          <th scope="col" key={r.offset}>{retentionGrain === 'week' ? `W${r.offset}` : `M${r.offset}`}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.retention.cohorts.map((cohort) => (
+                        <tr key={cohort.cohort}>
+                          <td className="nowrap-cell">{cohort.cohort}</td>
+                          <td>{formatCount(cohort.size)}</td>
+                          {cohort.retention.map((r) => (
+                            <td
+                              key={r.offset}
+                              className="retention-cell"
+                              style={{ background: `rgba(16, 185, 129, ${(Math.min(Math.max(r.rate, 0), 1) * 0.35).toFixed(3)})` }}
+                            >
+                              {Math.round(r.rate * 100)}%
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState title="No retention data" message="Cohorts appear once merchants have activity spanning multiple periods." />
+              )}
+            </div>
+
+            <div className="dashboard-card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
+                <div className="card-title-group">
+                  <h2>Search Analytics</h2>
+                  <p>Marketplace search submits in the selected period</p>
+                </div>
+              </div>
+              {data.searchAnalytics && data.searchAnalytics.totalSearches > 0 ? (
+                <div>
+                  <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', marginBottom: 16 }}>
+                    <div className="stat-card" style={{ padding: 12 }}>
+                      <div className="stat-card-title">Searches</div>
+                      <div className="stat-card-value" style={{ fontSize: '1.2rem' }}>{formatCount(data.searchAnalytics.totalSearches)}</div>
+                    </div>
+                    <div className="stat-card" style={{ padding: 12 }}>
+                      <div className="stat-card-title">Unique actors</div>
+                      <div className="stat-card-value" style={{ fontSize: '1.2rem' }}>{formatCount(data.searchAnalytics.uniqueActorsApprox)}</div>
+                    </div>
+                    <div className="stat-card" style={{ padding: 12 }}>
+                      <div className="stat-card-title">Avg results</div>
+                      <div className="stat-card-value" style={{ fontSize: '1.2rem' }}>{data.searchAnalytics.avgResultCount != null ? Math.round(data.searchAnalytics.avgResultCount * 10) / 10 : '—'}</div>
+                    </div>
+                  </div>
+                  {data.searchAnalytics.bySource.length > 0 ? (
+                    <div style={{ marginBottom: 12 }}>
+                      <div className="kicker-label">By source</div>
+                      {data.searchAnalytics.bySource.map((row) => (
+                        <div key={String(row.source)} className="funnel-row">
+                          <div className="funnel-label"><span>{row.source ?? 'unknown'}</span><strong>{formatCount(row.count)}</strong></div>
+                          <div className="funnel-bar" style={{ width: `${Math.max((row.count / Math.max(...data.searchAnalytics!.bySource.map((s) => s.count), 1)) * 100, 1.5)}%` }} aria-hidden="true" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {data.searchAnalytics.byPlatform.length > 0 ? (
+                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      Platforms: {data.searchAnalytics.byPlatform.map((row) => `${row.platform} (${formatCount(row.count)})`).join(' · ')}
+                    </p>
+                  ) : null}
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Query length:{' '}
+                    {Object.entries(data.searchAnalytics.queryLengthBuckets).map(([bucket, count]) => `${bucket}: ${formatCount(count)}`).join(' · ')}
+                  </p>
+                </div>
+              ) : (
+                <EmptyState title="No search data" message="Search submits in this period will appear here once shoppers start searching." />
               )}
             </div>
           </div>

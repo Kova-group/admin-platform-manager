@@ -2,12 +2,12 @@
 
 import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { apiFetch, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
+import { apiFetch, downloadCsv, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { Avatar } from '@/components/Avatar';
 import { ErrorState, EmptyState, SkeletonRows } from '@/components/States';
-import { ChevronLeftIcon, ChevronRightIcon, RefreshIcon, SearchIcon } from '@/components/Icons';
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, RefreshIcon, SearchIcon } from '@/components/Icons';
 import { formatCount, formatDate, formatKobo, personName } from '@/lib/format';
 import type { AdminUserListItem, Category, Plan, TopMerchant } from '@/lib/types';
 
@@ -181,6 +181,14 @@ function UsersPageInner() {
           </p>
         </div>
         <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => downloadCsv(`/admin/users/export${query}`, 'users-export.csv').catch((err: unknown) => toast(err instanceof Error ? err.message : 'Export failed.', 'error'))}
+            aria-label="Export filtered users as CSV"
+          >
+            <DownloadIcon size={15} /> Export CSV
+          </button>
           <button type="button" className="btn btn-outline" onClick={() => setNonce((v) => v + 1)}>
             <RefreshIcon size={15} /> Refresh
           </button>
