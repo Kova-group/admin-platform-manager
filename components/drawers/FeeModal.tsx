@@ -21,6 +21,15 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
   const [error, setError] = useState('');
   const loading = rate === '' && !error;
 
+  // The entered rate is the base (tier 1: ₦1–100k). Other tiers follow the
+  // fixed sequence scaled from it — at a 4.9% base: 3 / 2 / 1.5 / 1 / 0.5.
+  const TIER_LABELS = ['₦1 – ₦100k', '₦100,001 – ₦399,999', '₦400k – ₦599,999', '₦600k – ₦799,999', '₦800k – ₦999,999', '₦1,000,000+'];
+  const TIER_SEQUENCE = [3, 2, 1.5, 1, 0.5];
+  const baseRate = Number(rate);
+  const tierPreview = Number.isFinite(baseRate) && rate !== ''
+    ? [baseRate, ...TIER_SEQUENCE.map((scaled) => Math.round(((baseRate * scaled) / 4.9) * 100) / 100)]
+    : null;
+
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -74,13 +83,13 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
         </div>
 
         <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 16, lineHeight: 1.45 }}>
-          Configure the platform commission percentage automatically calculated on all completed marketplace transactions. Standard rate is <strong>4.9%</strong>. Changing the fee requires the ADMIN role and is recorded in the audit log.
+          This is the <strong>base rate for transactions of ₦1–₦100,000</strong>. Higher-value tiers follow the fixed sequence scaled from it (at the standard <strong>4.9%</strong> base: 3% / 2% / 1.5% / 1% / 0.5%). The fee is added to listing prices before display and charged at checkout — the two always match. Changing the fee requires the ADMIN role and is recorded in the audit log.
         </p>
 
         <form onSubmit={submit} className="field-stack" noValidate>
           {error ? <div className="alert-error" role="alert">{error}</div> : null}
           <div>
-            <label className="field-label" htmlFor="fee-rate-input">Transaction Fee Rate (%)</label>
+            <label className="field-label" htmlFor="fee-rate-input">Base Transaction Fee Rate — ₦1–₦100k (%)</label>
             <div style={{ position: 'relative' }}>
               <input
                 id="fee-rate-input"
@@ -98,6 +107,13 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
               />
               <span aria-hidden="true" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontWeight: 700 }}>%</span>
             </div>
+            {tierPreview ? (
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.6 }}>
+                {TIER_LABELS.map((label, i) => (
+                  <span key={label} style={{ display: 'block' }}>{label}: <strong style={{ color: 'var(--text-main)' }}>{tierPreview[i]}%</strong></span>
+                ))}
+              </p>
+            ) : null}
           </div>
           <div>
             <label className="field-label" htmlFor="fee-reason-input">Reason for change <span className="field-hint">(required, audited)</span></label>
