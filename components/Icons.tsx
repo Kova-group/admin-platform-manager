@@ -16,6 +16,7 @@ import {
   Cancel01Icon as HugeCancel,
   BadgeCheckIcon as HugeBadgeCheck,
   ChartBarBigIcon as HugeChartBar,
+  Chat01Icon as HugeChat,
   Clock01Icon as HugeClock,
   Download01Icon as HugeDownload,
   CrownIcon as HugeCrown,
@@ -24,15 +25,18 @@ import {
   LinkSquare01Icon as HugeLinkSquare,
   Logout01Icon as HugeLogout,
   Menu01Icon as HugeMenu,
+  Image01Icon as HugeImage,
   Money01Icon as HugeMoney,
   Moon01Icon as HugeMoon,
   PackageIcon as HugePackage,
   PercentIcon as HugePercent,
+  KeyboardIcon as HugeKeyboard,
   Refresh01Icon as HugeRefresh,
   ScrollIcon as HugeScroll,
   Search01Icon as HugeSearch,
   Settings01Icon as HugeSettings,
   Shield01Icon as HugeShield,
+  ShoppingBag01Icon as HugeShoppingBag,
   StarIcon as HugeStar,
   Store01Icon as HugeStore,
   Sun01Icon as HugeSun,
@@ -97,6 +101,10 @@ export const CalendarIcon = wrap(HugeCalendar);
 export const FilterIcon = wrap(HugeFilter);
 export const AnalyticsIcon = wrap(HugeAnalytics);
 export const ChartBarIcon = wrap(HugeChartBar);
+export const ChatIcon = wrap(HugeChat);
+export const ImageIcon = wrap(HugeImage);
+export const KeyboardIcon = wrap(HugeKeyboard);
+export const ShoppingBagIcon = wrap(HugeShoppingBag);
 export const MoonIcon = wrap(HugeMoon);
 export const SunIcon = wrap(HugeSun);
 export const DownloadIcon = wrap(HugeDownload);

@@ -3,7 +3,7 @@
 import { useMemo, useState, type ComponentType } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { apiFetch, downloadCsv, qs, type ApiEnvelope } from '@/lib/api';
+import { apiFetch, downloadCsv, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { Avatar } from '@/components/Avatar';
@@ -27,8 +27,10 @@ import type {
   ChartMetric,
   ChartPoint,
   Funnel,
+  ReportItem,
   RetentionData,
   SearchAnalytics,
+  VerificationListItem,
   TopCategory,
   TopMerchant,
   TransactionSummary,
@@ -235,6 +237,17 @@ export default function DashboardPage() {
   const status = dashQuery.isLoading ? 'loading' : dashQuery.error ? 'error' : 'ready';
   const error = dashQuery.error ?? '';
 
+  const opsQuery = useAsyncData<{ pendingVerifications: number | null; newReports: number | null }>(`ops-widgets|${nonce}`, async (signal) => {
+    const [verifs, reports] = await Promise.allSettled([
+      apiFetch<Paginated<VerificationListItem>>(`/admin/verifications${qs({ status: 'PENDING_CONFIRMATION', limit: 1 })}`, { signal }),
+      apiFetch<Paginated<ReportItem>>(`/admin/reports${qs({ status: 'PENDING', limit: 1 })}`, { signal }),
+    ]);
+    return {
+      pendingVerifications: verifs.status === 'fulfilled' ? (verifs.value.total ?? 0) : null,
+      newReports: reports.status === 'fulfilled' ? (reports.value.total ?? 0) : null,
+    };
+  });
+
   const overview = data.overview;
   const totals = overview?.totals;
   const current = overview?.current;
@@ -331,6 +344,25 @@ export default function DashboardPage() {
             <StatCard title="Total Transacted Value" value={formatKobo(totals?.grossKobo)} pill="Gross Volume" sub="All sales & rentals in period" icon={MoneyIcon} accentClass="card-transacted" />
             <StatCard title="Platform Revenue" value={formatKobo(totals?.platformRevenueKobo)} pill="Kova commission" sub="From platform charges" icon={PercentIcon} accentClass="card-profit" />
           </div>
+
+          {opsQuery.data && (opsQuery.data.pendingVerifications !== null || opsQuery.data.newReports !== null) ? (
+            <div className="reports-stat-grid" style={{ marginBottom: 24 }} role="group" aria-label="Operational queues">
+              {opsQuery.data.pendingVerifications !== null ? (
+                <button type="button" className="stat-card" style={{ textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer' }} onClick={() => router.push('/verifications?status=PENDING_CONFIRMATION')} aria-label={`Review ${formatCount(opsQuery.data.pendingVerifications)} pending verifications`}>
+                  <div className="stat-card-top"><span className="stat-card-title">Pending Verifications</span></div>
+                  <div className="stat-card-value">{formatCount(opsQuery.data.pendingVerifications)}</div>
+                  <div className="stat-card-footer"><span className="stat-pill">Review queue</span><span>Awaiting decision</span></div>
+                </button>
+              ) : null}
+              {opsQuery.data.newReports !== null ? (
+                <button type="button" className="stat-card" style={{ textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer' }} onClick={() => router.push('/reports?status=PENDING')} aria-label={`Triage ${formatCount(opsQuery.data.newReports)} new reports`}>
+                  <div className="stat-card-top"><span className="stat-card-title">New Reports</span></div>
+                  <div className="stat-card-value">{formatCount(opsQuery.data.newReports)}</div>
+                  <div className="stat-card-footer"><span className="stat-pill">Triage</span><span>Awaiting first review</span></div>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="card-header" style={{ marginBottom: 12 }}>
             <div className="card-title-group">

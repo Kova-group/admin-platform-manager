@@ -1,8 +1,9 @@
 'use client';
 
 import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { apiFetch, downloadCsv, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
+import { useDialogLifecycle } from '@/lib/useDialog';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { apiFetch, decodeJwtPayload, downloadCsv, getToken, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { Avatar } from '@/components/Avatar';
@@ -15,18 +16,134 @@ const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
 type RowAction = 'suspend' | 'block' | 'unsuspend';
 
+function CreateUserModal({ open, onClose, isSuperActor }: { open: boolean; onClose: () => void; isSuperActor: boolean }) {
+  const { toast, bumpDataVersion } = useUi();
+  const dialogRef = useDialogLifecycle(open, onClose);
+  const [email, setEmail] = useState('');
+  const [firstname, setFirstname] = useState('');
+  const [lastname, setLastname] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [role, setRole] = useState('CUSTOMER');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      if (!email.trim() || !firstname.trim()) throw new Error('Email and first name are required.');
+      if (password.length < 12) throw new Error('Password must be at least 12 characters.');
+      await apiFetch('/admin/users', {
+        method: 'POST',
+        body: {
+          email: email.trim().toLowerCase(),
+          firstname: firstname.trim(),
+          ...(lastname.trim() ? { lastname: lastname.trim() } : {}),
+          ...(phoneNumber.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
+          role,
+          password,
+        },
+      });
+      toast(`User ${email.trim()} created.`, 'success');
+      bumpDataVersion();
+      onClose();
+      setEmail('');
+      setFirstname('');
+      setLastname('');
+      setPhoneNumber('');
+      setPassword('');
+      setRole('CUSTOMER');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the user.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return null;
+
+  return (
+    <div className="modal-overlay active overlay-stack-top" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-label="Create user" tabIndex={-1} style={{ maxWidth: 500 }}>
+        <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: 6 }}>Create user</h3>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 16 }}>
+          Admin-only. The new user signs in with the password you set — share it securely.
+        </p>
+        <form className="field-stack" onSubmit={submit} noValidate>
+          {error ? <div className="alert-error" role="alert">{error}</div> : null}
+          <div>
+            <label className="field-label" htmlFor="cu-email">Email</label>
+            <input id="cu-email" type="email" className="field-input" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" required data-autofocus />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label className="field-label" htmlFor="cu-firstname">First name</label>
+              <input id="cu-firstname" type="text" className="field-input" value={firstname} onChange={(e) => setFirstname(e.target.value)} required />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="cu-lastname">Last name</label>
+              <input id="cu-lastname" type="text" className="field-input" value={lastname} onChange={(e) => setLastname(e.target.value)} />
+            </div>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="cu-phone">Phone <span className="field-hint">(optional)</span></label>
+            <input id="cu-phone" type="tel" className="field-input" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} autoComplete="off" />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="cu-role">Role</label>
+            <select id="cu-role" className="field-input" value={role} onChange={(e) => setRole(e.target.value)}>
+              {isSuperActor ? <option value="SUPERADMIN">SUPERADMIN</option> : null}
+              <option value="ADMIN">ADMIN</option>
+              <option value="MODERATOR">MODERATOR</option>
+              <option value="CUSTOMER">CUSTOMER</option>
+            </select>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="cu-password">Temporary password <span className="field-hint">(min. 12 characters)</span></label>
+            <input id="cu-password" type="password" className="field-input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required minLength={12} />
+          </div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create user'}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function UsersPageInner() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const { openUser, toast, bumpDataVersion, dataVersion } = useUi();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all'); // all | vendor | agent | customer
-  const [statusFilter, setStatusFilter] = useState('all'); // all | active | suspended | blocked
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('search') ?? '');
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const [typeFilter, setTypeFilter] = useState(() => searchParams.get('type') ?? 'all'); // all | vendor | agent | customer | admin | superadmin
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? 'all'); // all | active | suspended | blocked
   const [categoryId, setCategoryId] = useState(searchParams.get('categoryId') ?? 'all');
   const [planId, setPlanId] = useState(searchParams.get('planId') ?? 'all');
-  const [minRating, setMinRating] = useState('all');
-  const [page, setPage] = useState(1);
+  const [minRating, setMinRating] = useState(() => searchParams.get('rating') ?? 'all');
+  const [page, setPage] = useState(() => {
+    const p = Number(searchParams.get('page'));
+    return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1;
+  });
+
+  // Keep filters shareable in the URL (replace, no history spam).
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (typeFilter !== 'all') params.set('type', typeFilter);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (categoryId !== 'all') params.set('categoryId', categoryId);
+    if (planId !== 'all') params.set('planId', planId);
+    if (minRating !== 'all') params.set('rating', minRating);
+    if (page > 1) params.set('page', String(page));
+    const qsString = params.toString();
+    router.replace(qsString ? `/users?${qsString}` : '/users', { scroll: false });
+  }, [search, typeFilter, statusFilter, categoryId, planId, minRating, page, router]);
   const [pageSize, setPageSize] = useState(20);
 
   const [nonce, setNonce] = useState(0);
@@ -35,6 +152,20 @@ function UsersPageInner() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [vendors, setVendors] = useState<TopMerchant[]>([]);
   const [agents, setAgents] = useState<TopMerchant[]>([]);
+
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState<'suspend' | 'unsuspend' | null>(null);
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const actorRole = useMemo(() => {
+    const claims = decodeJwtPayload(getToken());
+    return typeof claims?.role === 'string' ? claims.role : null;
+  }, []);
+  const isAdminActor = actorRole === 'ADMIN' || actorRole === 'SUPERADMIN';
+  const isSuperActor = actorRole === 'SUPERADMIN';
 
   const [rowAction, setRowAction] = useState<{ userId: string; action: RowAction } | null>(null);
   const [rowReason, setRowReason] = useState('');
@@ -139,6 +270,64 @@ function UsersPageInner() {
     }
   }
 
+  const pageUserIds = users.map((u) => u.id);
+  const effectiveSelected = pageUserIds.filter((id) => selectedIds.has(id));
+  const allPageSelected = pageUserIds.length > 0 && pageUserIds.every((id) => selectedIds.has(id));
+
+  function toggleUser(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleAllUsers(checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of pageUserIds) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  async function submitBulk() {
+    if (!bulkAction || effectiveSelected.length === 0) return;
+    setBulkBusy(true);
+    setBulkError('');
+    try {
+      const needsReason = bulkAction === 'suspend';
+      if (needsReason && bulkReason.trim().length < 3) {
+        setBulkError('A reason of at least 3 characters is required (recorded in the audit log).');
+        setBulkBusy(false);
+        return;
+      }
+      await apiFetch(`/admin/users/bulk-${bulkAction}`, {
+        method: 'POST',
+        body: needsReason
+          ? { userIds: effectiveSelected, reason: bulkReason.trim() }
+          : { userIds: effectiveSelected },
+      });
+      toast(
+        bulkAction === 'suspend'
+          ? `${effectiveSelected.length} user${effectiveSelected.length === 1 ? '' : 's'} suspended.`
+          : `${effectiveSelected.length} user${effectiveSelected.length === 1 ? '' : 's'} reactivated.`,
+        'success',
+      );
+      setSelectedIds(new Set());
+      setBulkAction(null);
+      setBulkReason('');
+      bumpDataVersion();
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : 'Bulk action failed.');
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   const showingFrom = users.length === 0 ? 0 : (page - 1) * pageSize + 1;
   const showingTo = (page - 1) * pageSize + users.length;
   const filtersActive = searchInput || typeFilter !== 'all' || statusFilter !== 'all' || categoryId !== 'all' || planId !== 'all' || minRating !== 'all';
@@ -183,14 +372,21 @@ function UsersPageInner() {
           </p>
         </div>
         <div className="page-header-actions">
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => downloadCsv(`/admin/users/export${query}`, 'users-export.csv').catch((err: unknown) => toast(err instanceof Error ? err.message : 'Export failed.', 'error'))}
-            aria-label="Export filtered users as CSV"
-          >
-            <DownloadIcon size={15} /> Export CSV
-          </button>
+          {isAdminActor ? (
+            <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+              Create user
+            </button>
+          ) : null}
+          {isAdminActor ? (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => downloadCsv(`/admin/users/export${query}`, 'users-export.csv').catch((err: unknown) => toast(err instanceof Error ? err.message : 'Export failed.', 'error'))}
+              aria-label="Export filtered users as CSV"
+            >
+              <DownloadIcon size={15} /> Export CSV
+            </button>
+          ) : null}
           <button type="button" className="btn btn-outline" onClick={() => setNonce((v) => v + 1)}>
             <RefreshIcon size={15} /> Refresh
           </button>
@@ -316,11 +512,35 @@ function UsersPageInner() {
           />
         ) : (
           <>
+            {effectiveSelected.length > 0 ? (
+              <div className="inline-action" role="group" aria-label="Bulk user actions" style={{ marginBottom: 14 }}>
+                <strong style={{ alignSelf: 'center', fontSize: '0.84rem' }}>{effectiveSelected.length} selected</strong>
+                <button type="button" className="btn btn-warning btn-sm" aria-expanded={bulkAction === 'suspend'} onClick={() => { setBulkAction(bulkAction === 'suspend' ? null : 'suspend'); setBulkError(''); }}>Bulk suspend</button>
+                <button type="button" className="btn btn-success btn-sm" aria-expanded={bulkAction === 'unsuspend'} onClick={() => { setBulkAction(bulkAction === 'unsuspend' ? null : 'unsuspend'); setBulkError(''); }}>Bulk unsuspend</button>
+                {bulkAction ? (
+                  <>
+                    {bulkAction === 'suspend' ? (
+                      <input type="text" className="field-input" value={bulkReason} onChange={(e) => setBulkReason(e.target.value)} placeholder="Reason (min. 3 characters, audited)" aria-label="Bulk suspend reason" data-autofocus />
+                    ) : (
+                      <span style={{ alignSelf: 'center', fontSize: '0.82rem' }}>Reactivate selected users?</span>
+                    )}
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void submitBulk()} disabled={bulkBusy}>
+                      {bulkBusy ? 'Working…' : bulkAction === 'suspend' ? 'Confirm suspend' : 'Confirm unsuspend'}
+                    </button>
+                  </>
+                ) : null}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSelectedIds(new Set()); setBulkAction(null); }} disabled={bulkBusy}>Clear</button>
+              </div>
+            ) : null}
+            {bulkError ? <div className="alert-error" role="alert" style={{ marginBottom: 14 }}>{bulkError}</div> : null}
             <div className="table-wrapper">
               <table className="data-table">
                 <caption className="sr-only">Platform users</caption>
                 <thead>
                   <tr>
+                    <th scope="col">
+                      <input type="checkbox" checked={allPageSelected} onChange={(e) => toggleAllUsers(e.target.checked)} aria-label="Select all users on this page" style={{ width: 18, height: 18 }} />
+                    </th>
                     <th scope="col" className="sticky-col">User</th>
                     <th scope="col">Role</th>
                     <th scope="col">Category</th>
@@ -339,6 +559,15 @@ function UsersPageInner() {
                     return (
                       <Fragment key={user.id}>
                         <tr>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(user.id)}
+                              onChange={(e) => toggleUser(user.id, e.target.checked)}
+                              aria-label={`Select ${user.name}`}
+                              style={{ width: 18, height: 18 }}
+                            />
+                          </td>
                           <td className="sticky-col">
                             <button
                               type="button"
@@ -423,7 +652,7 @@ function UsersPageInner() {
                         </tr>
                         {expanded && rowAction ? (
                           <tr key={`${user.id}-action`}>
-                            <td colSpan={10} style={{ background: 'var(--bg-surface)' }}>
+                            <td colSpan={11} style={{ background: 'var(--bg-surface)' }}>
                               <div className="inline-action" role="group" aria-label={`${rowAction.action} ${user.name}`}>
                                 {rowAction.action === 'unsuspend' ? (
                                   <span style={{ alignSelf: 'center', fontSize: '0.82rem' }}>Reactivate {user.name}?</span>
@@ -470,6 +699,8 @@ function UsersPageInner() {
           </>
         )}
       </div>
+
+      <CreateUserModal open={createOpen} onClose={() => setCreateOpen(false)} isSuperActor={isSuperActor} />
     </section>
   );
 }

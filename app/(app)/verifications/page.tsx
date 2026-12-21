@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { apiFetch, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
@@ -99,9 +100,10 @@ function DetailModal({ merchantId, onClose }: { merchantId: string | null; onClo
   );
 }
 
-export default function VerificationsPage() {
+function VerificationsPageInner() {
+  const searchParams = useSearchParams();
   const { toast, bumpDataVersion } = useUi();
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? 'all');
   const [merchantSearch, setMerchantSearch] = useState('');
   const [merchantId, setMerchantId] = useState('');
   const [page, setPage] = useState(1);
@@ -335,5 +337,19 @@ export default function VerificationsPage() {
 
       <DetailModal merchantId={selected} onClose={() => setSelected(null)} />
     </section>
+  );
+}
+
+export default function VerificationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <section className="view-container active" aria-label="Verifications">
+          <SkeletonRows count={6} />
+        </section>
+      }
+    >
+      <VerificationsPageInner />
+    </Suspense>
   );
 }

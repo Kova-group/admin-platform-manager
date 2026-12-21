@@ -36,6 +36,16 @@ export default function PlansPage() {
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState('');
 
+  // Inline edit
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editCurrency, setEditCurrency] = useState('NGN');
+  const [editInterval, setEditInterval] = useState('MONTHLY');
+  const [editPlanCode, setEditPlanCode] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
+
   // Deactivate / reactivate
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
   const [deactivateReason, setDeactivateReason] = useState('');
@@ -92,6 +102,43 @@ export default function PlansPage() {
       setActionError(err instanceof Error ? err.message : 'Could not deactivate the plan.');
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  function startEdit(plan: Plan) {
+    setEditingId(plan.id);
+    setEditName(plan.name ?? '');
+    setEditPrice(plan.price ?? '');
+    setEditCurrency(plan.currency ?? 'NGN');
+    setEditInterval(plan.billingInterval ?? 'MONTHLY');
+    setEditPlanCode(plan.planCode != null ? String(plan.planCode) : '');
+    setEditError('');
+  }
+
+  async function saveEdit(plan: Plan) {
+    setEditBusy(true);
+    setEditError('');
+    try {
+      if (!editName.trim()) throw new Error('Plan name is required.');
+      if (!/^\d+(\.\d+)?$/.test(editPrice.trim())) throw new Error('Price must be a number (e.g. 50000 or 4999.99).');
+      await apiFetch(`/admin/plans/${encodeURIComponent(plan.id)}`, {
+        method: 'PATCH',
+        body: {
+          name: editName.trim(),
+          price: editPrice.trim(),
+          currency: editCurrency.trim() || 'NGN',
+          billingInterval: editInterval,
+          planCode: editPlanCode.trim(),
+        },
+      });
+      toast(`Plan "${editName.trim()}" updated.`, 'success');
+      setEditingId(null);
+      bumpDataVersion();
+      setNonce((v) => v + 1);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Could not update the plan.');
+    } finally {
+      setEditBusy(false);
     }
   }
 
@@ -207,6 +254,9 @@ export default function PlansPage() {
                         <td><span className={`status-badge ${active ? 'status-active' : 'status-dismissed'}`}>{active ? 'Active' : 'Inactive'}</span></td>
                         <td>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button type="button" className="btn btn-outline btn-sm" aria-expanded={editingId === plan.id} onClick={() => (editingId === plan.id ? setEditingId(null) : startEdit(plan))} aria-label={`Edit ${plan.name}`}>
+                              Edit
+                            </button>
                             {active ? (
                               <button type="button" className="btn btn-danger btn-sm" aria-expanded={expanded} onClick={() => { setDeactivatingId(expanded ? null : plan.id); setDeactivateReason(''); setActionError(''); }}>
                                 Deactivate
@@ -219,6 +269,44 @@ export default function PlansPage() {
                           </div>
                         </td>
                       </tr>
+                      {editingId === plan.id ? (
+                        <tr>
+                          <td colSpan={5} style={{ background: 'var(--bg-surface)' }}>
+                            <div className="field-stack" role="group" aria-label={`Edit ${plan.name}`}>
+                              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                                <div style={{ flex: '2 1 160px' }}>
+                                  <label className="field-label" htmlFor={`plan-edit-name-${plan.id}`}>Name</label>
+                                  <input id={`plan-edit-name-${plan.id}`} type="text" className="field-input" value={editName} onChange={(e) => setEditName(e.target.value)} data-autofocus />
+                                </div>
+                                <div style={{ flex: '1 1 120px' }}>
+                                  <label className="field-label" htmlFor={`plan-edit-price-${plan.id}`}>Price</label>
+                                  <input id={`plan-edit-price-${plan.id}`} type="text" inputMode="decimal" className="field-input" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} />
+                                </div>
+                                <div>
+                                  <label className="field-label" htmlFor={`plan-edit-currency-${plan.id}`}>Currency</label>
+                                  <input id={`plan-edit-currency-${plan.id}`} type="text" className="field-input" style={{ width: 90 }} value={editCurrency} onChange={(e) => setEditCurrency(e.target.value.toUpperCase())} maxLength={8} />
+                                </div>
+                                <div>
+                                  <label className="field-label" htmlFor={`plan-edit-interval-${plan.id}`}>Billing interval</label>
+                                  <select id={`plan-edit-interval-${plan.id}`} className="field-input" value={editInterval} onChange={(e) => setEditInterval(e.target.value)}>
+                                    <option value="MONTHLY">Monthly</option>
+                                    <option value="YEARLY">Yearly</option>
+                                  </select>
+                                </div>
+                                <div style={{ flex: '1 1 130px' }}>
+                                  <label className="field-label" htmlFor={`plan-edit-code-${plan.id}`}>Plan code</label>
+                                  <input id={`plan-edit-code-${plan.id}`} type="text" className="field-input" value={editPlanCode} onChange={(e) => setEditPlanCode(e.target.value)} />
+                                </div>
+                              </div>
+                              {editError ? <div className="alert-error" role="alert">{editError}</div> : null}
+                              <div className="form-actions">
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingId(null)} disabled={editBusy}>Cancel</button>
+                                <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEdit(plan)} disabled={editBusy}>{editBusy ? 'Saving…' : 'Save changes'}</button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
                       {expanded ? (
                         <tr>
                           <td colSpan={5} style={{ background: 'var(--bg-surface)' }}>

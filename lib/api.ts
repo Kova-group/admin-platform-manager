@@ -91,8 +91,16 @@ export interface Paginated<T> extends ApiEnvelope<T[]> {
 
 function errorMessage(payload: unknown, fallback: string): string {
   if (payload && typeof payload === 'object') {
-    const p = payload as { message?: unknown; data?: { message?: unknown } };
+    const p = payload as {
+      message?: unknown;
+      data?: { message?: unknown };
+      error?: { message?: unknown } | string;
+    };
     if (typeof p.message === 'string' && p.message) return p.message;
+    if (typeof p.error === 'string' && p.error) return p.error;
+    if (p.error && typeof p.error === 'object' && typeof p.error.message === 'string' && p.error.message) {
+      return p.error.message;
+    }
     if (p.data && typeof p.data.message === 'string' && p.data.message) return p.data.message;
   }
   return fallback;
@@ -228,8 +236,8 @@ export async function downloadCsv(path: string, fallbackName: string): Promise<v
   if (!res.ok) {
     let message = `Export failed (${res.status})`;
     try {
-      const payload = (await res.json()) as { message?: string };
-      if (payload?.message) message = payload.message;
+      const payload: unknown = await res.json();
+      message = errorMessage(payload, message);
     } catch {
       /* non-JSON error body */
     }
