@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { apiFetch, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
@@ -11,6 +12,7 @@ import {
   REPORT_STATUS_LABELS,
   REPORT_STATUS_OPTIONS,
   REPORT_TAG_OPTIONS,
+  type AdminUserListItem,
   type BulkReportResult,
   type ReportAlert,
   type ReportItem,
@@ -49,21 +51,43 @@ function stars(rating: number) {
   return '★'.repeat(Math.min(5, Math.max(0, full))) + '☆'.repeat(5 - Math.min(5, Math.max(0, full)));
 }
 
-export default function ReportsPage() {
+function ReportsPageInner() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const { openReport, toast, bumpDataVersion, dataVersion } = useUi();
 
-  const [subTab, setSubTab] = useState<'reports' | 'ratings'>('reports');
+  const [subTab, setSubTab] = useState<'reports' | 'ratings'>(() => (searchParams.get('tab') === 'ratings' ? 'ratings' : 'reports'));
 
   // Reports tab state
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [targetType, setTargetType] = useState<'all' | 'user' | 'post'>('all');
-  const [tag, setTag] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('search') ?? '');
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const [targetType, setTargetType] = useState<'all' | 'user' | 'post'>(() => {
+    const t = searchParams.get('target');
+    return t === 'user' || t === 'post' ? t : 'all';
+  });
+  const [tag, setTag] = useState(() => searchParams.get('tag') ?? 'all');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? 'all');
   const [reportedId, setReportedId] = useState('');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => {
+    const p = Number(searchParams.get('page'));
+    return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1;
+  });
+
+  // URL-synced filters (shareable links, back-button friendly).
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (subTab === 'ratings') params.set('tab', 'ratings');
+    if (search) params.set('search', search);
+    if (targetType !== 'all') params.set('target', targetType);
+    if (tag !== 'all') params.set('tag', tag);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (page > 1) params.set('page', String(page));
+    const qsString = params.toString();
+    router.replace(qsString ? `/reports?${qsString}` : '/reports', { scroll: false });
+  }, [subTab, search, targetType, tag, statusFilter, page, router]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkStatus, setBulkStatus] = useState('IN_REVIEW');
+  const [bulkAssigneeId, setBulkAssigneeId] = useState('');
   const [bulkReason, setBulkReason] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState('');
@@ -162,6 +186,24 @@ export default function ReportsPage() {
   const reviewsStatus = reviewsQuery.isLoading ? 'loading' : reviewsQuery.error ? 'error' : 'ready';
   const reviewsError = reviewsQuery.error ?? '';
 
+  const bulkAssigneesQuery = useAsyncData<Array<{ id: string; name: string; username: string | null; role: string }>>(
+    subTab === 'reports' ? 'bulk-assignees' : 'off',
+    async (signal) => {
+      if (subTab !== 'reports') return [];
+      const settled = await Promise.allSettled([
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'SUPERADMIN', limit: 50 })}`, { signal }),
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'ADMIN', limit: 50 })}`, { signal }),
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'MODERATOR', limit: 50 })}`, { signal }),
+      ]);
+      const merged = new Map<string, { id: string; name: string; username: string | null; role: string }>();
+      for (const result of settled) {
+        if (result.status !== 'fulfilled') continue;
+        for (const u of result.value.data ?? []) merged.set(u.id, { id: u.id, name: u.name, username: u.username, role: u.role });
+      }
+      return [...merged.values()];
+    },
+  );
+
   const alertsQuery = useAsyncData<ReportAlert[]>(`alerts|${dataVersion}`, async (signal) => {
     try {
       const payload = await apiFetch<ApiEnvelope<{ threshold: number; alerts: ReportAlert[] }>>(
@@ -222,6 +264,7 @@ export default function ReportsPage() {
         body: {
           ids: effectiveSelected,
           status: bulkStatus,
+          ...(bulkAssigneeId ? { assigneeId: bulkAssigneeId } : {}),
           ...(bulkReason.trim() ? { reason: bulkReason.trim() } : {}),
         },
       });
@@ -444,6 +487,15 @@ export default function ReportsPage() {
                     <select id="bulk-status-select" className="select-custom" style={{ flex: '0 1 170px', minWidth: 150 }} value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)}>
                       {(['IN_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED', 'CLOSED'] as const).map((s) => (
                         <option key={s} value={s}>{REPORT_STATUS_LABELS[s] ?? s}</option>
+                      ))}
+                    </select>
+                    <label className="sr-only" htmlFor="bulk-assignee-select">Bulk assignee</label>
+                    <select id="bulk-assignee-select" className="select-custom" style={{ flex: '0 1 210px', minWidth: 170 }} value={bulkAssigneeId} onChange={(e) => setBulkAssigneeId(e.target.value)}>
+                      <option value="">Keep assignees</option>
+                      {(bulkAssigneesQuery.data ?? []).map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}{u.username ? ` (@${u.username})` : ''} · {u.role}
+                        </option>
                       ))}
                     </select>
                     <input
@@ -704,5 +756,19 @@ export default function ReportsPage() {
         </div>
       )}
     </section>
+  );
+}
+
+export default function ReportsPage() {
+  return (
+    <Suspense
+      fallback={
+        <section className="view-container active" aria-label="Reports and reviews">
+          <SkeletonRows count={6} />
+        </section>
+      }
+    >
+      <ReportsPageInner />
+    </Suspense>
   );
 }

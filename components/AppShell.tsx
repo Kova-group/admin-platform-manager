@@ -10,20 +10,27 @@ import { useAuth, useUi } from '@/components/providers';
 import {
   AlertIcon,
   BadgeCheckIcon,
+  ChatIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CrownIcon,
   GridIcon,
+  ImageIcon,
+  KeyboardIcon,
   LogoutIcon,
   MenuIcon,
+  PackageIcon,
   ScrollIcon,
   SearchIcon,
   SettingsIcon,
+  ShoppingBagIcon,
   TagIcon,
   UsersIcon,
+  WalletIcon,
   XIcon,
 } from '@/components/Icons';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { useDialogLifecycle } from '@/lib/useDialog';
 
 const NAV_CORE = [
   { href: '/dashboard', label: 'Dashboard', icon: GridIcon, page: 'dashboard' },
@@ -32,10 +39,15 @@ const NAV_CORE = [
 ] as const;
 
 const NAV_PLATFORM = [
-  { href: '/verifications', label: 'Verifications', icon: BadgeCheckIcon, page: 'verifications' },
-  { href: '/categories', label: 'Categories', icon: TagIcon, page: 'categories' },
-  { href: '/plans', label: 'Plans', icon: CrownIcon, page: 'plans' },
-  { href: '/audit-logs', label: 'Audit Logs', icon: ScrollIcon, page: 'audit-logs' },
+  { href: '/verifications', label: 'Verifications', icon: BadgeCheckIcon, page: 'verifications', adminOnly: true },
+  { href: '/posts', label: 'Listings', icon: PackageIcon, page: 'posts', adminOnly: false },
+  { href: '/transactions', label: 'Transactions', icon: WalletIcon, page: 'transactions', adminOnly: false },
+  { href: '/orders', label: 'Orders', icon: ShoppingBagIcon, page: 'orders', adminOnly: false },
+  { href: '/conversations', label: 'Conversations', icon: ChatIcon, page: 'conversations', adminOnly: true },
+  { href: '/media', label: 'Media', icon: ImageIcon, page: 'media', adminOnly: false },
+  { href: '/categories', label: 'Categories', icon: TagIcon, page: 'categories', adminOnly: true },
+  { href: '/plans', label: 'Plans', icon: CrownIcon, page: 'plans', adminOnly: true },
+  { href: '/audit-logs', label: 'Audit Logs', icon: ScrollIcon, page: 'audit-logs', adminOnly: true },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -92,6 +104,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [sidebarOpen]);
 
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsRef = useDialogLifecycle(shortcutsOpen, () => setShortcutsOpen(false));
+
+  // "?" opens the shortcuts help (when not typing in a field).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      e.preventDefault();
+      setShortcutsOpen(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   // Ctrl/Cmd+K opens global search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,7 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [token]);
 
   const adminRoleLabel = adminProfile?.role
-    ? { ADMIN: 'Administrator', MODERATOR: 'Moderator', MERCHANT: 'Merchant', CUSTOMER: 'Customer' }[adminProfile.role] ?? adminProfile.role
+    ? { SUPERADMIN: 'Super Administrator', ADMIN: 'Administrator', MODERATOR: 'Moderator', MERCHANT: 'Merchant', CUSTOMER: 'Customer' }[adminProfile.role] ?? adminProfile.role
     : 'Administrator';
 
   // Platform fee pill (ADMIN-only endpoint; moderators see an em dash).
@@ -214,7 +243,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
 
           <div className="nav-section-title" style={{ marginTop: 20 }}>Platform</div>
-          {NAV_PLATFORM.map((item) => {
+          {NAV_PLATFORM.filter((item) => !item.adminOnly || adminProfile?.role === 'ADMIN' || adminProfile?.role === 'SUPERADMIN').map((item) => {
             const Icon = item.icon;
             const active = pathname?.startsWith(item.href) ?? false;
             return (
@@ -318,6 +347,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               <strong style={{ color: 'var(--text-main)' }}>{todayLabel}</strong>
             </div>
 
+            <button
+              type="button"
+              className="btn btn-icon btn-outline"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+            >
+              <KeyboardIcon size={18} />
+            </button>
+
             <ThemeToggle />
 
             <span title={adminProfile?.name ? `Signed in as ${adminProfile.name}` : undefined} aria-label={adminProfile?.name ? `Signed in as ${adminProfile.name}` : undefined} role="img" style={{ display: 'inline-flex' }}>
@@ -328,6 +367,33 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {children}
       </main>
+
+      {shortcutsOpen ? (
+        <div className="modal-overlay active" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setShortcutsOpen(false); }}>
+          <div className="modal-dialog" ref={shortcutsRef} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1} style={{ maxWidth: 420 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Keyboard shortcuts</h3>
+              <button type="button" className="btn btn-icon btn-outline" onClick={() => setShortcutsOpen(false)} aria-label="Close shortcuts">
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gap: 10, fontSize: '0.86rem' }}>
+              {[
+                ['Ctrl + K (⌘K on Mac)', 'Open global search'],
+                ['↑ / ↓ + Enter', 'Navigate and open a search result'],
+                ['Esc', 'Close dialog, drawer, or mobile menu'],
+                ['Tab / Shift + Tab', 'Move through controls (trapped inside dialogs)'],
+                ['?', 'This shortcuts help'],
+              ].map(([keys, desc]) => (
+                <div key={keys} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <kbd style={{ fontFamily: 'inherit', fontSize: '0.74rem', fontWeight: 700, background: 'var(--bg-surface)', border: '1px solid var(--border-light)', boxShadow: '0 1px 0 var(--border-light)', padding: '2px 8px', borderRadius: 'var(--radius-sm)', whiteSpace: 'nowrap' }}>{keys}</kbd>
+                  <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
