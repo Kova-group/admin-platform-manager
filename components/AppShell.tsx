@@ -144,7 +144,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [token]);
 
   const adminRoleLabel = adminProfile?.role
-    ? { ADMIN: 'Administrator', MODERATOR: 'Moderator', MERCHANT: 'Merchant', CUSTOMER: 'Customer' }[adminProfile.role] ?? adminProfile.role
+    ? { SUPERADMIN: 'Super Administrator', ADMIN: 'Administrator', MODERATOR: 'Moderator', MERCHANT: 'Merchant', CUSTOMER: 'Customer' }[adminProfile.role] ?? adminProfile.role
     : 'Administrator';
 
   // Platform fee pill (ADMIN-only endpoint; moderators see an em dash).

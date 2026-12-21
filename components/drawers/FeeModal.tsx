@@ -21,22 +21,30 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
   const [error, setError] = useState('');
   const loading = rate === '' && !error;
 
-  // The entered rate is the base (tier 1: ₦1–100k). Other tiers follow the
-  // fixed sequence scaled from it — at a 4.9% base: 3 / 2 / 1.5 / 1 / 0.5.
-  const TIER_LABELS = ['₦1 – ₦100k', '₦100,001 – ₦399,999', '₦400k – ₦599,999', '₦600k – ₦799,999', '₦800k – ₦999,999', '₦1,000,000+'];
-  const TIER_SEQUENCE = [3, 2, 1.5, 1, 0.5];
+  // The entered rate is the base (tier 1). The backend returns the full
+  // derived tier schedule ({minNaira,maxNaira,ratePercent}[]); when editing,
+  // preview scales those server tiers proportionally from the loaded base.
+  const [serverTiers, setServerTiers] = useState<Array<{ minNaira: number; maxNaira: number | null; ratePercent: number }> | null>(null);
+  const [loadedBase, setLoadedBase] = useState<number | null>(null);
   const baseRate = Number(rate);
-  const tierPreview = Number.isFinite(baseRate) && rate !== ''
-    ? [baseRate, ...TIER_SEQUENCE.map((scaled) => Math.round(((baseRate * scaled) / 4.9) * 100) / 100)]
+  const tierPreview = serverTiers && Number.isFinite(baseRate) && rate !== '' && loadedBase
+    ? serverTiers.map((tier) => Math.round(((tier.ratePercent * baseRate) / loadedBase) * 100) / 100)
     : null;
+  const tierLabel = (tier: { minNaira: number; maxNaira: number | null }): string => {
+    const fmt = (n: number) => `₦${n.toLocaleString('en-US')}`;
+    const min = tier.minNaira === 0 ? '₦1' : fmt(tier.minNaira);
+    return tier.maxNaira === null ? `${fmt(tier.minNaira)}+` : `${min} – ${fmt(tier.maxNaira)}`;
+  };
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    apiFetch<ApiEnvelope<{ ratePercent: number }>>('/admin/settings/platform-fee')
+    apiFetch<ApiEnvelope<{ ratePercent: number; tiers?: Array<{ minNaira: number; maxNaira: number | null; ratePercent: number }>; currency?: string }>>('/admin/settings/platform-fee')
       .then((payload) => {
         if (cancelled) return;
         setRate(String(payload.data.ratePercent));
+        setLoadedBase(payload.data.ratePercent);
+        setServerTiers(payload.data.tiers ?? null);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the current fee rate.');
@@ -107,10 +115,10 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
               />
               <span aria-hidden="true" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontWeight: 700 }}>%</span>
             </div>
-            {tierPreview ? (
+            {tierPreview && serverTiers ? (
               <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.6 }}>
-                {TIER_LABELS.map((label, i) => (
-                  <span key={label} style={{ display: 'block' }}>{label}: <strong style={{ color: 'var(--text-main)' }}>{tierPreview[i]}%</strong></span>
+                {serverTiers.map((tier, i) => (
+                  <span key={i} style={{ display: 'block' }}>{tierLabel(tier)}: <strong style={{ color: 'var(--text-main)' }}>{tierPreview[i]}%</strong></span>
                 ))}
               </p>
             ) : null}

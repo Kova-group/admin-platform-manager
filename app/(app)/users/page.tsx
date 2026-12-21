@@ -80,6 +80,8 @@ function UsersPageInner() {
     };
     if (typeFilter === 'vendor' || typeFilter === 'agent') params.kind = typeFilter;
     if (typeFilter === 'customer') params.role = 'CUSTOMER';
+    if (typeFilter === 'admin') params.role = 'ADMIN';
+    if (typeFilter === 'superadmin') params.role = 'SUPERADMIN';
     return qs(params);
   }, [page, pageSize, search, statusFilter, categoryId, planId, minRating, typeFilter]);
 
@@ -229,6 +231,8 @@ function UsersPageInner() {
             <option value="vendor">Vendors</option>
             <option value="agent">Agents</option>
             <option value="customer">Customers</option>
+            <option value="admin">Admins</option>
+            <option value="superadmin">Superadmins</option>
           </select>
         </div>
 
