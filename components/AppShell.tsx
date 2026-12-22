@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { apiFetch, qs, type ApiEnvelope } from '@/lib/api';
 import { useAuth, useUi } from '@/components/providers';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   AlertIcon,
   GridIcon,
@@ -201,6 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="topbar-right">
+            <ThemeToggle />
             <button
               type="button"
               className="platform-pill"

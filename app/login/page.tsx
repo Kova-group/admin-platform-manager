@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth, useUi } from '@/components/providers';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { EyeIcon, EyeOffIcon, ShieldIcon } from '@/components/Icons';
 
 function LoginForm() {
@@ -81,6 +82,7 @@ function LoginForm() {
 
   return (
     <main className="login-page">
+      <ThemeToggle className="login-theme-toggle" />
       <div className="login-card">
         <div className="login-header">
           {/* eslint-disable-next-line @next/next/no-img-element */}

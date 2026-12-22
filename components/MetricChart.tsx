@@ -4,11 +4,14 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChartMetric, ChartPoint } from '@/lib/types';
 import { formatKobo, formatCount, formatPoint } from '@/lib/format';
 
-const METRIC_COLORS: Record<ChartMetric, string> = {
-  value: '#0284c7',
-  volume: '#6366f1',
-  revenue: '#9333ea',
-  profit: '#10b981',
+/** Series colors come from the --metric-* tokens so the chart follows the
+ * active theme (values are distinct from the CSS token names for two
+ * metrics: stored token names are volume/transacted/revenue/profit). */
+const METRIC_TOKEN: Record<ChartMetric, string> = {
+  value: 'var(--metric-volume)',
+  volume: 'var(--metric-transacted)',
+  revenue: 'var(--metric-revenue)',
+  profit: 'var(--metric-profit)',
 };
 
 const METRIC_LABELS: Record<ChartMetric, string> = {
@@ -83,7 +86,7 @@ export function MetricChart({ points, metric }: { points: ChartPoint[]; metric: 
     return { height, pad, innerH, coords, path, area, gridLines, max };
   }, [width, points, metric]);
 
-  const color = METRIC_COLORS[metric];
+  const color = METRIC_TOKEN[metric];
 
   return (
     <div ref={wrapRef} className="svg-chart-wrapper" style={{ height: width > 0 && width < 520 ? 210 : 280 }}>
@@ -98,21 +101,21 @@ export function MetricChart({ points, metric }: { points: ChartPoint[]; metric: 
           >
             <defs>
               <linearGradient id={`grad-${gradientId}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.28} />
-                <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+                <stop offset="0%" style={{ stopColor: color }} stopOpacity={0.28} />
+                <stop offset="100%" style={{ stopColor: color }} stopOpacity={0.02} />
               </linearGradient>
             </defs>
             {model.gridLines.map((y, i) => (
-              <line key={i} x1={model.pad.left} x2={width - model.pad.right} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 4" />
+              <line key={i} x1={model.pad.left} x2={width - model.pad.right} y1={y} y2={y} style={{ stroke: 'var(--chart-grid)' }} strokeDasharray="3 4" />
             ))}
             <path d={model.area} fill={`url(#grad-${gradientId})`} stroke="none" />
-            <path d={model.path} fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+            <path d={model.path} fill="none" style={{ stroke: color }} strokeWidth={2.5} strokeLinecap="round" />
             {model.coords.map((c, i) => {
               const labelEvery = width < 440 ? 2 : 1;
               return (
                 <g key={i}>
                   {(i % labelEvery === 0 || i === model.coords.length - 1) && (
-                    <text x={c.x} y={model.height - 8} textAnchor="middle" fontSize="11" fill="#64748b">
+                    <text x={c.x} y={model.height - 8} textAnchor="middle" fontSize="11" style={{ fill: 'var(--text-subtle)' }}>
                       {points[i].label}
                     </text>
                   )}
@@ -127,7 +130,7 @@ export function MetricChart({ points, metric }: { points: ChartPoint[]; metric: 
                     onBlur={() => setActive(null)}
                   >
                     <circle cx={c.x} cy={c.y} r="12" fill="transparent" />
-                    <circle className="chart-point-ring" cx={c.x} cy={c.y} r={active === i ? 6 : 4} fill="#fff" stroke={color} strokeWidth={2} />
+                    <circle className="chart-point-ring" cx={c.x} cy={c.y} r={active === i ? 6 : 4} style={{ fill: 'var(--bg-card)', stroke: color }} strokeWidth={2} />
                   </g>
                 </g>
               );

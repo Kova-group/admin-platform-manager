@@ -215,7 +215,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             onKeyDown={onInputKeyDown}
             data-autofocus
           />
-          <kbd style={{ fontSize: '0.7rem', background: '#f1f5f9', border: '1px solid var(--border-subtle)', padding: '2px 6px', borderRadius: 'var(--radius-sm)', color: 'var(--text-muted)' }}>ESC</kbd>
+          <kbd style={{ fontSize: '0.7rem', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', padding: '2px 6px', borderRadius: 'var(--radius-sm)', color: 'var(--text-muted)' }}>ESC</kbd>
           <button type="button" className="btn btn-icon btn-outline" onClick={onClose} aria-label="Close search">
             <XIcon size={16} />
           </button>
@@ -226,7 +226,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
           ) : status === 'loading' ? (
             <p style={{ padding: '18px 16px', fontSize: '0.84rem', color: 'var(--text-muted)' }} role="status">Searching…</p>
           ) : status === 'error' ? (
-            <p style={{ padding: '18px 16px', fontSize: '0.84rem', color: '#b91c1c' }} role="alert">{error}</p>
+            <p style={{ padding: '18px 16px', fontSize: '0.84rem', color: 'var(--danger-emphasis)' }} role="alert">{error}</p>
           ) : status === 'ready' && items.length === 0 ? (
             <p style={{ padding: '18px 16px', fontSize: '0.84rem', color: 'var(--text-muted)' }}>No results for “{q}”.</p>
           ) : (

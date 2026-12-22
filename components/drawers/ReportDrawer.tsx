@@ -48,7 +48,7 @@ function PartyCard({
 }) {
   return (
     <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', padding: 14 }}>
-      <div className={`party-heading${danger ? '' : ''}`} style={danger ? { color: '#b91c1c' } : undefined}>{heading}</div>
+      <div className={`party-heading${danger ? '' : ''}`} style={danger ? { color: 'var(--danger-emphasis)' } : undefined}>{heading}</div>
       {user ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <Avatar url={user.profilePicture} name={personName(user)} />
@@ -230,7 +230,7 @@ export function ReportDrawer({ reportId, onClose }: ReportDrawerProps) {
         <div className="drawer-header">
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#dc2626', overflowWrap: 'anywhere' }}>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--status-failed)', overflowWrap: 'anywhere' }}>
                 {report ? `Report ${report.id}` : 'Report'}
               </h2>
               {report ? (
@@ -338,7 +338,7 @@ export function ReportDrawer({ reportId, onClose }: ReportDrawerProps) {
                 <div style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: 12 }}>
                   <div className="kicker-label kicker-label-danger">1. Report Type</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.98rem', fontWeight: 800, color: '#b91c1c' }}>{tags.join(', ') || 'Report'}</span>
+                    <span style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--danger-emphasis)' }}>{tags.join(', ') || 'Report'}</span>
                     <span className="status-badge status-failed" style={{ textTransform: 'none' }}>
                       {report.targetType === 'post' ? 'Post' : 'User'} • {tags.join(', ')}
                     </span>
@@ -346,7 +346,7 @@ export function ReportDrawer({ reportId, onClose }: ReportDrawerProps) {
                 </div>
                 <div>
                   <div className="kicker-label">2. Report Description</div>
-                  <p style={{ fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.55, whiteSpace: 'pre-wrap', background: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 12, overflowWrap: 'anywhere' }}>
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.55, whiteSpace: 'pre-wrap', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 12, overflowWrap: 'anywhere' }}>
                     {report.reason}
                   </p>
                 </div>

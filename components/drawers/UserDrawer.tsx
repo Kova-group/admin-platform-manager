@@ -320,15 +320,15 @@ export function UserDrawer({ userId, onClose }: UserDrawerProps) {
                 </div>
                 <div className="user-drawer-stat-box">
                   <div className="kicker-label">Completed Tx</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#059669' }}>{formatCount(successTx?.count ?? 0)}</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--kova-emerald-dark)' }}>{formatCount(successTx?.count ?? 0)}</div>
                 </div>
                 <div className="user-drawer-stat-box">
                   <div className="kicker-label">Total Transacted</div>
-                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0284c7' }}>{formatKobo(successTx?.totalAmount)}</div>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--metric-volume)' }}>{formatKobo(successTx?.totalAmount)}</div>
                 </div>
                 <div className="user-drawer-stat-box">
                   <div className="kicker-label">Rating</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#d97706' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--status-pending)' }}>
                     {detail.merchant?.ratingAvg != null ? `${Number(detail.merchant.ratingAvg).toFixed(1)} ★` : '—'}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{formatCount(detail.merchant?.ratingCount ?? 0)} reviews</div>

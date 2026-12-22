@@ -188,7 +188,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <div className="toast-container" aria-live="polite" aria-atomic="false">
           {toasts.map((item) => (
             <div key={item.id} className={`toast toast-${item.kind}`} role={item.kind === 'error' ? 'alert' : 'status'}>
-              <span aria-hidden="true" style={{ display: 'inline-flex', color: item.kind === 'error' ? '#dc2626' : item.kind === 'info' ? '#2563eb' : 'var(--kova-emerald-dark)' }}>
+              <span aria-hidden="true" style={{ display: 'inline-flex', color: item.kind === 'error' ? 'var(--status-failed)' : item.kind === 'info' ? 'var(--info-accent)' : 'var(--kova-emerald-dark)' }}>
                 {item.kind === 'error' ? <AlertIcon size={18} /> : item.kind === 'info' ? <AlertIcon size={18} /> : <CheckIcon size={18} />}
               </span>
               <span style={{ flex: 1 }}>{item.message}</span>

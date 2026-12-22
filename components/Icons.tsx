@@ -23,6 +23,8 @@ import {
   Logout01Icon as HugeLogout,
   Menu01Icon as HugeMenu,
   Money01Icon as HugeMoney,
+  Moon01Icon as HugeMoon,
+  Sun01Icon as HugeSun,
   PackageIcon as HugePackage,
   PercentIcon as HugePercent,
   Refresh01Icon as HugeRefresh,
@@ -89,5 +91,7 @@ export const MoneyIcon = wrap(HugeMoney);
 export const PercentIcon = wrap(HugePercent);
 export const CalendarIcon = wrap(HugeCalendar);
 export const FilterIcon = wrap(HugeFilter);
+export const MoonIcon = wrap(HugeMoon);
+export const SunIcon = wrap(HugeSun);
 export const AnalyticsIcon = wrap(HugeAnalytics);
 export const ChartBarIcon = wrap(HugeChartBar);

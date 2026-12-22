@@ -20,9 +20,20 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * Runs before first paint: applies the user's stored theme to
+ * <html data-theme> (default: light) so a saved dark choice never flashes
+ * light. Keep the storage key in sync with THEME_STORAGE_KEY in
+ * components/ThemeToggle.tsx.
+ */
+const themeInitScript = `(function(){try{var t=localStorage.getItem('kova-admin-theme');if(t!=='dark'){t='light';}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='light';}})();`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={jakarta.variable}>
+    <html lang="en" className={jakarta.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body>
         <Providers>{children}</Providers>
       </body>

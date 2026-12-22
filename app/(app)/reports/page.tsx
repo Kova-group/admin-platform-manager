@@ -258,7 +258,7 @@ export default function ReportsPage() {
 
       {alerts.length > 0 ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }} role="group" aria-label="Repeat-report alerts">
-          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#9a3412' }}>Repeat reports (≥5 open):</span>
+          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--badge-orange-text)' }}>Repeat reports (≥5 open):</span>
           {alerts.map((alert) => (
             <button
               key={alert.reportedId}
@@ -391,7 +391,7 @@ export default function ReportsPage() {
                           <tr key={r.id}>
                             <td className="sticky-col" style={{ minWidth: 170 }}>
                               <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{personName(r.reporter)}</div>
-                              <div style={{ fontSize: '0.76rem', color: '#b91c1c', fontWeight: 600 }}>→ {personName(r.reported)}</div>
+                              <div style={{ fontSize: '0.76rem', color: 'var(--danger-emphasis)', fontWeight: 600 }}>→ {personName(r.reported)}</div>
                             </td>
                             <td>
                               <div className="mono-id">{r.id}</div>
@@ -403,8 +403,8 @@ export default function ReportsPage() {
                             </td>
                             <td>
                               <div style={{ maxWidth: 340 }}>
-                                <div style={{ fontWeight: 700, fontSize: '0.8rem', color: '#b91c1c' }}>{tags.join(', ')}</div>
-                                <div style={{ fontSize: '0.79rem', color: '#1e293b', lineHeight: 1.45, overflowWrap: 'anywhere' }}>{r.reason}</div>
+                                <div style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--danger-emphasis)' }}>{tags.join(', ')}</div>
+                                <div style={{ fontSize: '0.79rem', color: 'var(--text-main)', lineHeight: 1.45, overflowWrap: 'anywhere' }}>{r.reason}</div>
                               </div>
                             </td>
                             <td>
@@ -519,7 +519,7 @@ export default function ReportsPage() {
                                 </div>
                               </td>
                               <td>
-                                <span role="img" aria-label={`Rated ${r.rating} out of 5`} style={{ color: '#b45309', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                <span role="img" aria-label={`Rated ${r.rating} out of 5`} style={{ color: 'var(--amber-text)', fontWeight: 700, whiteSpace: 'nowrap' }}>
                                   <StarIcon size={15} /> {stars(Number(r.rating))} {Number(r.rating).toFixed(1)}
                                 </span>
                               </td>
