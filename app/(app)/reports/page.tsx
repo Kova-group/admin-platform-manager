@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { apiFetch, qs, type ApiEnvelope, type Paginated } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
@@ -11,6 +12,8 @@ import {
   REPORT_STATUS_LABELS,
   REPORT_STATUS_OPTIONS,
   REPORT_TAG_OPTIONS,
+  type AdminUserListItem,
+  type BulkReportResult,
   type ReportAlert,
   type ReportItem,
   type ReviewItem,
@@ -48,19 +51,46 @@ function stars(rating: number) {
   return '★'.repeat(Math.min(5, Math.max(0, full))) + '☆'.repeat(5 - Math.min(5, Math.max(0, full)));
 }
 
-export default function ReportsPage() {
+function ReportsPageInner() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const { openReport, toast, bumpDataVersion, dataVersion } = useUi();
 
-  const [subTab, setSubTab] = useState<'reports' | 'ratings'>('reports');
+  const [subTab, setSubTab] = useState<'reports' | 'ratings'>(() => (searchParams.get('tab') === 'ratings' ? 'ratings' : 'reports'));
 
   // Reports tab state
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [targetType, setTargetType] = useState<'all' | 'user' | 'post'>('all');
-  const [tag, setTag] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('search') ?? '');
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const [targetType, setTargetType] = useState<'all' | 'user' | 'post'>(() => {
+    const t = searchParams.get('target');
+    return t === 'user' || t === 'post' ? t : 'all';
+  });
+  const [tag, setTag] = useState(() => searchParams.get('tag') ?? 'all');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? 'all');
   const [reportedId, setReportedId] = useState('');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => {
+    const p = Number(searchParams.get('page'));
+    return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1;
+  });
+
+  // URL-synced filters (shareable links, back-button friendly).
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (subTab === 'ratings') params.set('tab', 'ratings');
+    if (search) params.set('search', search);
+    if (targetType !== 'all') params.set('target', targetType);
+    if (tag !== 'all') params.set('tag', tag);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (page > 1) params.set('page', String(page));
+    const qsString = params.toString();
+    router.replace(qsString ? `/reports?${qsString}` : '/reports', { scroll: false });
+  }, [subTab, search, targetType, tag, statusFilter, page, router]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState('IN_REVIEW');
+  const [bulkAssigneeId, setBulkAssigneeId] = useState('');
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState('');
 
   // Ratings tab state
   const [reviewSearchInput, setReviewSearchInput] = useState('');
@@ -156,6 +186,24 @@ export default function ReportsPage() {
   const reviewsStatus = reviewsQuery.isLoading ? 'loading' : reviewsQuery.error ? 'error' : 'ready';
   const reviewsError = reviewsQuery.error ?? '';
 
+  const bulkAssigneesQuery = useAsyncData<Array<{ id: string; name: string; username: string | null; role: string }>>(
+    subTab === 'reports' ? 'bulk-assignees' : 'off',
+    async (signal) => {
+      if (subTab !== 'reports') return [];
+      const settled = await Promise.allSettled([
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'SUPERADMIN', limit: 50 })}`, { signal }),
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'ADMIN', limit: 50 })}`, { signal }),
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'MODERATOR', limit: 50 })}`, { signal }),
+      ]);
+      const merged = new Map<string, { id: string; name: string; username: string | null; role: string }>();
+      for (const result of settled) {
+        if (result.status !== 'fulfilled') continue;
+        for (const u of result.value.data ?? []) merged.set(u.id, { id: u.id, name: u.name, username: u.username, role: u.role });
+      }
+      return [...merged.values()];
+    },
+  );
+
   const alertsQuery = useAsyncData<ReportAlert[]>(`alerts|${dataVersion}`, async (signal) => {
     try {
       const payload = await apiFetch<ApiEnvelope<{ threshold: number; alerts: ReportAlert[] }>>(
@@ -174,6 +222,68 @@ export default function ReportsPage() {
     reportsQuery.reload();
     reviewsQuery.reload();
     alertsQuery.reload();
+  }
+
+  const pageIds = reports.map((r) => r.id);
+  const effectiveSelected = pageIds.filter((id) => selectedIds.has(id));
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+
+  function toggleRow(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleAllPage(checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  async function applyBulk() {
+    if (effectiveSelected.length === 0) return;
+    setBulkBusy(true);
+    setBulkError('');
+    try {
+      const needsReason = bulkStatus === 'RESOLVED' || bulkStatus === 'DISMISSED';
+      if (needsReason && bulkReason.trim().length < 3) {
+        setBulkError('A reason of at least 3 characters is required to resolve or dismiss reports (recorded in the audit log).');
+        setBulkBusy(false);
+        return;
+      }
+      const payload = await apiFetch<ApiEnvelope<BulkReportResult>>('/admin/reports/bulk', {
+        method: 'PATCH',
+        body: {
+          ids: effectiveSelected,
+          status: bulkStatus,
+          ...(bulkAssigneeId ? { assigneeId: bulkAssigneeId } : {}),
+          ...(bulkReason.trim() ? { reason: bulkReason.trim() } : {}),
+        },
+      });
+      const succeeded = payload.data?.succeeded?.length ?? 0;
+      const failed = payload.data?.failed?.length ?? 0;
+      toast(
+        failed > 0
+          ? `${succeeded} updated, ${failed} failed. ${payload.data?.failed?.[0]?.error ?? ''}`
+          : `${succeeded} report${succeeded === 1 ? '' : 's'} moved to ${REPORT_STATUS_LABELS[bulkStatus] ?? bulkStatus}.`,
+        failed > 0 ? 'error' : 'success',
+      );
+      setSelectedIds(new Set());
+      setBulkReason('');
+      bumpDataVersion();
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : 'Bulk update failed.');
+    } finally {
+      setBulkBusy(false);
+    }
   }
 
   function resetReportFilters() {
@@ -370,11 +480,53 @@ export default function ReportsPage() {
               <EmptyState title="No Reports Found" message="No reports match your current filters." actionLabel="Clear Filters" onAction={resetReportFilters} />
             ) : (
               <>
+                {effectiveSelected.length > 0 ? (
+                  <div className="inline-action" role="group" aria-label="Bulk actions" style={{ marginBottom: 14 }}>
+                    <strong style={{ alignSelf: 'center', fontSize: '0.84rem' }}>{effectiveSelected.length} selected</strong>
+                    <label className="sr-only" htmlFor="bulk-status-select">Bulk status</label>
+                    <select id="bulk-status-select" className="select-custom" style={{ flex: '0 1 170px', minWidth: 150 }} value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)}>
+                      {(['IN_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED', 'CLOSED'] as const).map((s) => (
+                        <option key={s} value={s}>{REPORT_STATUS_LABELS[s] ?? s}</option>
+                      ))}
+                    </select>
+                    <label className="sr-only" htmlFor="bulk-assignee-select">Bulk assignee</label>
+                    <select id="bulk-assignee-select" className="select-custom" style={{ flex: '0 1 210px', minWidth: 170 }} value={bulkAssigneeId} onChange={(e) => setBulkAssigneeId(e.target.value)}>
+                      <option value="">Keep assignees</option>
+                      {(bulkAssigneesQuery.data ?? []).map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}{u.username ? ` (@${u.username})` : ''} · {u.role}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={bulkReason}
+                      onChange={(e) => setBulkReason(e.target.value)}
+                      placeholder="Reason (required for resolve/dismiss, audited)"
+                      aria-label="Bulk action reason"
+                    />
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void applyBulk()} disabled={bulkBusy}>
+                      {bulkBusy ? 'Applying…' : 'Apply to selected'}
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedIds(new Set())} disabled={bulkBusy}>Clear</button>
+                  </div>
+                ) : null}
+                {bulkError ? <div className="alert-error" role="alert" style={{ marginBottom: 14 }}>{bulkError}</div> : null}
                 <div className="table-wrapper">
                   <table className="data-table">
                     <caption className="sr-only">Submitted reports</caption>
                     <thead>
                       <tr>
+                        <th scope="col">
+                          <input
+                            type="checkbox"
+                            checked={allPageSelected}
+                            onChange={(e) => toggleAllPage(e.target.checked)}
+                            aria-label="Select all reports on this page"
+                            style={{ width: 18, height: 18 }}
+                          />
+                        </th>
                         <th scope="col" className="sticky-col">Reporter → Reported</th>
                         <th scope="col">Report ID &amp; Date</th>
                         <th scope="col">Target</th>
@@ -389,6 +541,15 @@ export default function ReportsPage() {
                         const postName = r.post?.product?.productName ?? r.post?.property?.listingName ?? null;
                         return (
                           <tr key={r.id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(r.id)}
+                                onChange={(e) => toggleRow(r.id, e.target.checked)}
+                                aria-label={`Select report ${r.id}`}
+                                style={{ width: 18, height: 18 }}
+                              />
+                            </td>
                             <td className="sticky-col" style={{ minWidth: 170 }}>
                               <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{personName(r.reporter)}</div>
                               <div style={{ fontSize: '0.76rem', color: 'var(--danger-emphasis)', fontWeight: 600 }}>→ {personName(r.reported)}</div>
@@ -426,10 +587,10 @@ export default function ReportsPage() {
                 <div className="pagination-bar">
                   <span aria-live="polite">Page {page} · {formatCount(reportsTotal)} reports</span>
                   <div className="pagination-actions">
-                    <button type="button" className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                    <button type="button" className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => { setPage((p) => Math.max(1, p - 1)); setSelectedIds(new Set()); }}>
                       <ChevronLeftIcon size={15} /> Prev
                     </button>
-                    <button type="button" className="btn btn-outline btn-sm" disabled={!reportsHasNext} onClick={() => setPage((p) => p + 1)}>
+                    <button type="button" className="btn btn-outline btn-sm" disabled={!reportsHasNext} onClick={() => { setPage((p) => p + 1); setSelectedIds(new Set()); }}>
                       Next <ChevronRightIcon size={15} />
                     </button>
                   </div>
@@ -595,5 +756,19 @@ export default function ReportsPage() {
         </div>
       )}
     </section>
+  );
+}
+
+export default function ReportsPage() {
+  return (
+    <Suspense
+      fallback={
+        <section className="view-container active" aria-label="Reports and reviews">
+          <SkeletonRows count={6} />
+        </section>
+      }
+    >
+      <ReportsPageInner />
+    </Suspense>
   );
 }

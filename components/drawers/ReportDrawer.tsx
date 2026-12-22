@@ -107,12 +107,13 @@ export function ReportDrawer({ reportId, onClose }: ReportDrawerProps) {
     open ? 'assignees' : 'off',
     async (signal) => {
       if (!open) return [];
-      const [admins, moderators] = await Promise.all([
+      const [superadmins, admins, moderators] = await Promise.all([
+        apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'SUPERADMIN', limit: 50 })}`, { signal }),
         apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'ADMIN', limit: 50 })}`, { signal }),
         apiFetch<Paginated<AdminUserListItem>>(`/admin/users${qs({ role: 'MODERATOR', limit: 50 })}`, { signal }),
       ]);
       const merged = new Map<string, { id: string; name: string; username: string | null; role: string }>();
-      for (const list of [admins.data ?? [], moderators.data ?? []]) {
+      for (const list of [superadmins.data ?? [], admins.data ?? [], moderators.data ?? []]) {
         for (const u of list) merged.set(u.id, { id: u.id, name: u.name, username: u.username, role: u.role });
       }
       return [...merged.values()];

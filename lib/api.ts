@@ -91,8 +91,16 @@ export interface Paginated<T> extends ApiEnvelope<T[]> {
 
 function errorMessage(payload: unknown, fallback: string): string {
   if (payload && typeof payload === 'object') {
-    const p = payload as { message?: unknown; data?: { message?: unknown } };
+    const p = payload as {
+      message?: unknown;
+      data?: { message?: unknown };
+      error?: { message?: unknown } | string;
+    };
     if (typeof p.message === 'string' && p.message) return p.message;
+    if (typeof p.error === 'string' && p.error) return p.error;
+    if (p.error && typeof p.error === 'object' && typeof p.error.message === 'string' && p.error.message) {
+      return p.error.message;
+    }
     if (p.data && typeof p.data.message === 'string' && p.data.message) return p.data.message;
   }
   return fallback;
@@ -210,6 +218,58 @@ async function tryRefresh(): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Download a CSV export from an authenticated admin endpoint. Triggers a
+ * browser download using the server's Content-Disposition filename.
+ * Throws ApiError with the server message when the export is refused
+ * (e.g. 403 for non-ADMIN roles on export endpoints).
+ */
+export async function downloadCsv(path: string, fallbackName: string): Promise<void> {
+  const token = getToken();
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    let message = `Export failed (${res.status})`;
+    try {
+      const payload: unknown = await res.json();
+      message = errorMessage(payload, message);
+    } catch {
+      /* non-JSON error body */
+    }
+    if (res.status === 401) handleSessionExpired();
+    throw new ApiError(message, res.status);
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] ?? fallbackName;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Decode a JWT payload without verifying (display-only identity hints:
+ * name/avatar are re-fetched from /admin/users/:id; never trust this for authz). */
+export function decodeJwtPayload(token: string | null): Record<string, unknown> | null {
+  if (!token) return null;
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    return JSON.parse(atob(padded)) as Record<string, unknown>;
+  } catch {
+    return null;
   }
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { apiFetch, qs, type Paginated, type ApiEnvelope } from '@/lib/api';
+import { useEffect, useMemo, useState } from 'react';
+import { apiFetch, decodeJwtPayload, getToken, qs, type Paginated, type ApiEnvelope } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { useDialogLifecycle } from '@/lib/useDialog';
@@ -68,6 +68,32 @@ export function UserDrawer({ userId, onClose }: UserDrawerProps) {
   const [modError, setModError] = useState('');
 
   const [subFormOpen, setSubFormOpen] = useState(false);
+  const [subAction, setSubAction] = useState<'extend' | 'revoke' | null>(null);
+  const [extendDate, setExtendDate] = useState('');
+  const [subActionReason, setSubActionReason] = useState('');
+  const [subActionBusy, setSubActionBusy] = useState(false);
+  const [subActionError, setSubActionError] = useState('');
+
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [pfFirstname, setPfFirstname] = useState('');
+  const [pfLastname, setPfLastname] = useState('');
+  const [pfPhone, setPfPhone] = useState('');
+  const [pfUsername, setPfUsername] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState('');
+
+  const [roleOpen, setRoleOpen] = useState(false);
+  const [newRole, setNewRole] = useState('CUSTOMER');
+  const [twofaOpen, setTwofaOpen] = useState(false);
+  const [twofaReason, setTwofaReason] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
+
+  const actorRole = useMemo(() => {
+    const claims = decodeJwtPayload(getToken());
+    return typeof claims?.role === 'string' ? claims.role : null;
+  }, []);
+  const isSuperActor = actorRole === 'SUPERADMIN';
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [planId, setPlanId] = useState('');
   const [subReason, setSubReason] = useState('');
@@ -147,6 +173,98 @@ export function UserDrawer({ userId, onClose }: UserDrawerProps) {
       setSubError(err instanceof Error ? err.message : 'Could not update the subscription.');
     } finally {
       setSubBusy(false);
+    }
+  }
+
+  async function submitSubAction() {
+    if (!detail?.subscription || !subAction) return;
+    setSubActionBusy(true);
+    setSubActionError('');
+    try {
+      if (subActionReason.trim().length < 3) throw new Error('A reason of at least 3 characters is required (recorded in the audit log).');
+      if (subAction === 'extend') {
+        if (!extendDate || new Date(extendDate) <= new Date()) throw new Error('Select a future end date.');
+        await apiFetch(`/admin/subscriptions/${encodeURIComponent(detail.subscription.id)}/extend`, {
+          method: 'POST',
+          body: { endDate: new Date(extendDate).toISOString(), reason: subActionReason.trim() },
+        });
+        toast('Subscription extended.', 'success');
+      } else {
+        await apiFetch(`/admin/subscriptions/${encodeURIComponent(detail.subscription.id)}/revoke`, {
+          method: 'POST',
+          body: { reason: subActionReason.trim() },
+        });
+        toast('Subscription revoked.', 'info');
+      }
+      setSubAction(null);
+      setSubActionReason('');
+      setExtendDate('');
+      fetchDetail();
+      bumpDataVersion();
+    } catch (err) {
+      setSubActionError(err instanceof Error ? err.message : 'Subscription action failed.');
+    } finally {
+      setSubActionBusy(false);
+    }
+  }
+
+  async function submitProfile() {
+    if (!userId) return;
+    setProfileBusy(true);
+    setProfileError('');
+    try {
+      const body: Record<string, unknown> = {};
+      if (pfFirstname.trim()) body.firstname = pfFirstname.trim();
+      if (pfLastname.trim()) body.lastname = pfLastname.trim();
+      if (pfPhone.trim()) body.phoneNumber = pfPhone.trim();
+      if (pfUsername.trim()) body.username = pfUsername.trim();
+      if (Object.keys(body).length === 0) throw new Error('Enter at least one field to update.');
+      await apiFetch(`/admin/users/${encodeURIComponent(userId)}`, { method: 'PATCH', body });
+      toast('Profile updated.', 'success');
+      setProfileOpen(false);
+      fetchDetail();
+      bumpDataVersion();
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Could not update the profile.');
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
+  async function submitRoleChange() {
+    if (!userId) return;
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      await apiFetch(`/admin/users/${encodeURIComponent(userId)}/role`, { method: 'POST', body: { role: newRole } });
+      toast(`Role changed to ${newRole}.`, 'success');
+      setRoleOpen(false);
+      fetchDetail();
+      bumpDataVersion();
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Role change failed.');
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function submitTwofaReset() {
+    if (!userId) return;
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      if (twofaReason.trim().length < 3) throw new Error('A reason of at least 3 characters is required (recorded in the audit log).');
+      await apiFetch(`/admin/users/${encodeURIComponent(userId)}/2fa/reset`, {
+        method: 'POST',
+        body: { reason: twofaReason.trim() },
+      });
+      toast('Two-factor authentication reset.', 'success');
+      setTwofaOpen(false);
+      setTwofaReason('');
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : '2FA reset failed.');
+    } finally {
+      setAccountBusy(false);
     }
   }
 
@@ -261,6 +379,45 @@ export function UserDrawer({ userId, onClose }: UserDrawerProps) {
                 </form>
               ) : null}
 
+              {detail.subscription ? (
+                <div className="info-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <div className="kicker-label">Subscription Lifecycle</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        {detail.subscription.planName} · {detail.subscription.status}
+                        {detail.subscription.endDate ? ` · ends ${formatDate(detail.subscription.endDate)}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-outline btn-sm" aria-expanded={subAction === 'extend'} onClick={() => { setSubAction(subAction === 'extend' ? null : 'extend'); setSubActionError(''); }}>Extend</button>
+                      <button type="button" className="btn btn-danger btn-sm" aria-expanded={subAction === 'revoke'} onClick={() => { setSubAction(subAction === 'revoke' ? null : 'revoke'); setSubActionError(''); }}>Revoke</button>
+                    </div>
+                  </div>
+                  {subAction ? (
+                    <div className="inline-action" role="group" aria-label={`${subAction} subscription`}>
+                      {subAction === 'extend' ? (
+                        <input type="date" className="field-input" style={{ flex: '0 1 180px' }} value={extendDate} onChange={(e) => setExtendDate(e.target.value)} aria-label="New end date" data-autofocus />
+                      ) : null}
+                      <input
+                        type="text"
+                        className="field-input"
+                        value={subActionReason}
+                        onChange={(e) => setSubActionReason(e.target.value)}
+                        placeholder="Reason (min. 3 characters, audited)"
+                        aria-label="Subscription action reason"
+                        data-autofocus={subAction === 'revoke'}
+                      />
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void submitSubAction()} disabled={subActionBusy}>
+                        {subActionBusy ? 'Working…' : subAction === 'extend' ? 'Confirm extend' : 'Confirm revoke'}
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSubAction(null)} disabled={subActionBusy}>Cancel</button>
+                    </div>
+                  ) : null}
+                  {subActionError ? <div className="alert-error" role="alert" style={{ marginTop: 10 }}>{subActionError}</div> : null}
+                </div>
+              ) : null}
+
               <div className="info-card">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                   <div>
@@ -310,6 +467,93 @@ export function UserDrawer({ userId, onClose }: UserDrawerProps) {
                   </div>
                 ) : null}
                 {modError ? <div className="alert-error" role="alert" style={{ marginTop: 10 }}>{modError}</div> : null}
+              </div>
+
+              <div className="info-card">
+                <div className="kicker-label">Account Settings</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    aria-expanded={profileOpen}
+                    onClick={() => {
+                      setProfileOpen((v) => !v);
+                      setPfFirstname(detail.firstname ?? '');
+                      setPfLastname(detail.lastname ?? '');
+                      setPfPhone(detail.phoneNumber ?? '');
+                      setPfUsername(detail.username ?? '');
+                      setProfileError('');
+                    }}
+                  >
+                    Edit profile
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" aria-expanded={roleOpen} onClick={() => { setRoleOpen((v) => !v); setAccountError(''); }}>
+                    Change role
+                  </button>
+                  <button type="button" className="btn btn-warning btn-sm" aria-expanded={twofaOpen} onClick={() => { setTwofaOpen((v) => !v); setAccountError(''); }}>
+                    Reset 2FA
+                  </button>
+                </div>
+                {profileOpen ? (
+                  <div className="field-stack" role="group" aria-label="Edit profile">
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div>
+                        <label className="field-label" htmlFor="pf-firstname">First name</label>
+                        <input id="pf-firstname" type="text" className="field-input" value={pfFirstname} onChange={(e) => setPfFirstname(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="field-label" htmlFor="pf-lastname">Last name</label>
+                        <input id="pf-lastname" type="text" className="field-input" value={pfLastname} onChange={(e) => setPfLastname(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="field-label" htmlFor="pf-phone">Phone</label>
+                        <input id="pf-phone" type="text" className="field-input" value={pfPhone} onChange={(e) => setPfPhone(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="field-label" htmlFor="pf-username">Username <span className="field-hint">(admins only)</span></label>
+                        <input id="pf-username" type="text" className="field-input" value={pfUsername} onChange={(e) => setPfUsername(e.target.value)} />
+                      </div>
+                    </div>
+                    {profileError ? <div className="alert-error" role="alert">{profileError}</div> : null}
+                    <div className="form-actions">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setProfileOpen(false)}>Cancel</button>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void submitProfile()} disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save profile'}</button>
+                    </div>
+                  </div>
+                ) : null}
+                {roleOpen ? (
+                  <div className="inline-action" role="group" aria-label="Change role">
+                    <label className="sr-only" htmlFor="role-change-select">New role</label>
+                    <select id="role-change-select" className="select-custom" style={{ flex: '0 1 200px' }} value={newRole} onChange={(e) => setNewRole(e.target.value)} data-autofocus>
+                      {isSuperActor ? <option value="SUPERADMIN">SUPERADMIN</option> : null}
+                      <option value="ADMIN">ADMIN</option>
+                      <option value="MODERATOR">MODERATOR</option>
+                      <option value="CUSTOMER">CUSTOMER</option>
+                    </select>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void submitRoleChange()} disabled={accountBusy}>
+                      {accountBusy ? 'Working…' : 'Confirm role change'}
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRoleOpen(false)} disabled={accountBusy}>Cancel</button>
+                  </div>
+                ) : null}
+                {twofaOpen ? (
+                  <div className="inline-action" role="group" aria-label="Reset two-factor authentication">
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={twofaReason}
+                      onChange={(e) => setTwofaReason(e.target.value)}
+                      placeholder="Reason (min. 3 characters, audited)"
+                      aria-label="2FA reset reason"
+                      data-autofocus
+                    />
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => void submitTwofaReset()} disabled={accountBusy}>
+                      {accountBusy ? 'Working…' : 'Confirm 2FA reset'}
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTwofaOpen(false)} disabled={accountBusy}>Cancel</button>
+                  </div>
+                ) : null}
+                {accountError ? <div className="alert-error" role="alert" style={{ marginTop: 10 }}>{accountError}</div> : null}
               </div>
 
               <div className="user-drawer-stats-grid">

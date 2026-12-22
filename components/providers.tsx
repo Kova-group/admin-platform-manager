@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { apiFetch, clearSession, getToken, saveSession, type ApiEnvelope } from '@/lib/api';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { apiFetch, clearSession, decodeJwtPayload, getToken, saveSession, type ApiEnvelope } from '@/lib/api';
 import { UserDrawer } from '@/components/drawers/UserDrawer';
+import { PostDrawer } from '@/components/drawers/PostDrawer';
 import { ReportDrawer } from '@/components/drawers/ReportDrawer';
 import { TransactionModal } from '@/components/drawers/TransactionModal';
 import { GlobalSearchModal } from '@/components/drawers/GlobalSearchModal';
@@ -38,6 +39,7 @@ interface UiContextValue {
   openUser: (id: string) => void;
   openReport: (id: string) => void;
   openTransaction: (id: string) => void;
+  openPost: (id: string) => void;
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
   feeOpen: boolean;
@@ -100,6 +102,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
   const [transactionId, setTransactionId] = useState<string | null>(null);
+  const [postId, setPostId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [feeOpen, setFeeOpen] = useState(false);
   const toastId = useRef(0);
@@ -109,6 +112,26 @@ export function Providers({ children }: { children: ReactNode }) {
     setToasts((prev) => [...prev.slice(-3), { id, message, kind }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
   }, []);
+
+  // Warn once per token when the 15-minute access token is about to expire.
+  // The silent refresh flow renews it on the next API call, so this is a
+  // heads-up, not a hard logout.
+  const warnedForExp = useRef<number | null>(null);
+  useEffect(() => {
+    const checkExpiry = () => {
+      const claims = decodeJwtPayload(getToken());
+      const exp = typeof claims?.exp === 'number' ? claims.exp : null;
+      if (!exp || warnedForExp.current === exp) return;
+      const remaining = exp - Math.floor(Date.now() / 1000);
+      if (remaining > 0 && remaining < 120) {
+        warnedForExp.current = exp;
+        toast('Your session expires in about 2 minutes — it will refresh automatically on your next action.', 'info');
+      }
+    };
+    checkExpiry();
+    const timer = setInterval(checkExpiry, 30_000);
+    return () => clearInterval(timer);
+  }, [toast]);
 
   const loginRequest = useCallback<AuthContextValue['loginRequest']>(
     async (email, password, remember) => {
@@ -148,6 +171,7 @@ export function Providers({ children }: { children: ReactNode }) {
     setUserId(null);
     setReportId(null);
     setTransactionId(null);
+    setPostId(null);
     setSearchOpen(false);
     setFeeOpen(false);
   }, []);
@@ -162,6 +186,7 @@ export function Providers({ children }: { children: ReactNode }) {
       openUser: (id) => setUserId(id),
       openReport: (id) => setReportId(id),
       openTransaction: (id) => setTransactionId(id),
+      openPost: (id) => setPostId(id),
       searchOpen,
       setSearchOpen,
       feeOpen,
@@ -183,6 +208,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <UserDrawer key={userId ?? 'closed'} userId={userId} onClose={() => setUserId(null)} />
         <ReportDrawer key={reportId ?? 'closed'} reportId={reportId} onClose={() => setReportId(null)} />
         <TransactionModal key={transactionId ?? 'closed'} transactionId={transactionId} onClose={() => setTransactionId(null)} />
+        <PostDrawer key={postId ?? 'closed'} postId={postId} onClose={() => setPostId(null)} />
         <GlobalSearchModal key={searchOpen ? 'open' : 'closed'} open={searchOpen} onClose={() => setSearchOpen(false)} />
         <FeeModal key={feeOpen ? 'open' : 'closed'} open={feeOpen} onClose={() => setFeeOpen(false)} />
         <div className="toast-container" aria-live="polite" aria-atomic="false">

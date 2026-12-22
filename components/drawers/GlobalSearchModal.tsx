@@ -23,7 +23,7 @@ interface FlatItem {
 const LISTBOX_ID = 'global-search-results';
 
 export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
-  const { openUser, openTransaction, openReport } = useUi();
+  const { openUser, openTransaction, openReport, openPost } = useUi();
   const dialogRef = useDialogLifecycle(open, onClose);
 
   const [query, setQuery] = useState('');
@@ -90,9 +90,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     for (const listing of results.listings) {
       items.push({
         key: `listing-${listing.id}`,
-        activate: closeAnd(() => {
-          if (listing.merchantId) openUser(listing.merchantId);
-        }),
+        activate: closeAnd(() => openPost(listing.id)),
         content: (
           <>
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -100,7 +98,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                 {listing.title ?? 'Untitled listing'}
               </span>
               <span style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                {listing.listingType ?? 'Listing'} · {listing.status} · Owner profile
+                {listing.listingType ?? 'Listing'} · {listing.status} · Open listing
               </span>
             </span>
           </>

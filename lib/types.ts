@@ -357,6 +357,182 @@ export interface SearchResults {
   }>;
 }
 
+export interface RetentionData {
+  grain: string;
+  from: string;
+  to: string;
+  cohorts: Array<{
+    cohort: string;
+    size: number;
+    retention: Array<{ offset: number; bucket: string; rate: number }>;
+  }>;
+}
+
+export interface SearchAnalytics {
+  from: string;
+  to: string;
+  totalSearches: number;
+  uniqueActorsApprox: number;
+  bySource: Array<{ source: string | null; count: number }>;
+  byPlatform: Array<{ platform: string; count: number }>;
+  queryLengthBuckets: Record<string, number>;
+  avgResultCount: number | null;
+  resultCountSamples: number;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  before: unknown;
+  after: unknown;
+  reason: string | null;
+  ip?: string | null;
+  createdAt: string;
+  actor: {
+    id: string;
+    firstname?: string | null;
+    lastname?: string | null;
+    username?: string | null;
+    email?: string;
+    role?: string;
+  } | null;
+}
+
+export interface VerificationListItem {
+  merchantId: string;
+  user: {
+    id: string;
+    firstname?: string | null;
+    lastname?: string | null;
+    username?: string | null;
+    email?: string;
+    profilePicture?: string | null;
+    phoneNumber?: string | null;
+  } | null;
+  category: { id: string; name: string } | null;
+  isVerified: boolean;
+  verificationStatus: string;
+  activeSubscription: { id: string; planId: string; planName: string } | null;
+  nin: Record<string, unknown> | null;
+}
+
+export interface VerificationDetail extends VerificationListItem {
+  verification: Record<string, unknown> | null;
+}
+
+export interface CategoryFull {
+  id: string;
+  name: string;
+  type?: string;
+  isRole?: boolean;
+  [key: string]: unknown;
+}
+
+export interface BulkReportResult {
+  succeeded: string[];
+  failed: Array<{ id: string; error: string }>;
+}
+
+export interface PostMerchantSummary {
+  id: string;
+  isVerified?: boolean;
+  reportsCount?: number;
+  user: {
+    id?: string;
+    firstname?: string | null;
+    lastname?: string | null;
+    username?: string | null;
+    profilePicture?: string | null;
+    email?: string;
+    isDeleted?: boolean;
+    suspendedAt?: string | null;
+  } | null;
+}
+
+export interface PostListItem {
+  id: string;
+  title: string | null;
+  listingType: string | null;
+  status: string;
+  moderationStatus: string;
+  visibility: string;
+  isDeleted?: boolean;
+  slug?: string | null;
+  description?: string | null;
+  categoryId?: string | null;
+  category?: { id: string; name: string } | null;
+  location?: { id: string; formattedName?: string } | null;
+  product?: Record<string, unknown> | null;
+  property?: Record<string, unknown> | null;
+  user?: PostMerchantSummary | null;
+  createdAt: string;
+  [key: string]: unknown;
+}
+
+export interface PostDetail extends PostListItem {
+  _count?: { reports: number; reviews: number; saves: number; views: number };
+}
+
+export interface OrderItem {
+  id: string;
+  userId: string | null;
+  merchantId: string | null;
+  postId: string | null;
+  amount: string;
+  quantity: number;
+  status: string;
+  reference: string | null;
+  createdAt: string;
+  updatedAt: string;
+  user: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
+  merchant: { id: string; isVerified?: boolean; user?: { firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null } | null;
+  listingName: string | null;
+}
+
+export interface ConversationItem {
+  id: string;
+  userId: string;
+  merchantId: string;
+  postId: string | null;
+  lastMessageAt?: string | null;
+  createdAt?: string;
+  listingName?: string | null;
+  user: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
+  merchant: { id: string; isVerified?: boolean; user?: { firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null } | null;
+  post?: { id: string; product?: { productName?: string } | null; property?: { listingName?: string } | null } | null;
+  [key: string]: unknown;
+}
+
+export interface ConversationMessage {
+  id: string;
+  conversationId?: string;
+  senderId?: string | null;
+  content?: string | null;
+  text?: string | null;
+  type?: string | null;
+  status?: string | null;
+  createdAt: string;
+  sender?: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null } | null;
+  [key: string]: unknown;
+}
+
+export interface MediaItem {
+  id: string;
+  userId: string;
+  postId?: string | null;
+  type: string;
+  status: string;
+  mimeType?: string | null;
+  fileSize?: string | null;
+  hasFile?: boolean;
+  createdAt: string;
+  user: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
+  [key: string]: unknown;
+}
+
 export const REPORT_STATUS_LABELS: Record<string, string> = {
   PENDING: 'New',
   IN_REVIEW: 'Under Review',

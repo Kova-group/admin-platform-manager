@@ -1,6 +1,7 @@
 'use client';
 
-import { apiFetch, type ApiEnvelope } from '@/lib/api';
+import { useMemo, useState } from 'react';
+import { apiFetch, decodeJwtPayload, getToken, type ApiEnvelope } from '@/lib/api';
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { useDialogLifecycle } from '@/lib/useDialog';
@@ -20,7 +21,16 @@ function partyName(person: TransactionDetail['payer']): string {
 }
 
 export function TransactionModal({ transactionId, onClose }: TransactionModalProps) {
-  const { openUser } = useUi();
+  const { openUser, toast } = useUi();
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundBusy, setRefundBusy] = useState(false);
+  const [refundError, setRefundError] = useState('');
+  const actorRole = useMemo(() => {
+    const claims = decodeJwtPayload(getToken());
+    return typeof claims?.role === 'string' ? claims.role : null;
+  }, []);
+  const canRefund = actorRole === 'ADMIN' || actorRole === 'SUPERADMIN';
   const open = transactionId !== null;
   const dialogRef = useDialogLifecycle(open, onClose);
 
@@ -33,6 +43,27 @@ export function TransactionModal({ transactionId, onClose }: TransactionModalPro
     return payload.data;
   });
   const detail = detailQuery.data;
+
+  async function submitRefund() {
+    if (!detail) return;
+    setRefundBusy(true);
+    setRefundError('');
+    try {
+      if (refundReason.trim().length < 3) throw new Error('A reason of at least 3 characters is required (recorded in the audit log).');
+      await apiFetch(`/admin/transactions/${encodeURIComponent(detail.id)}/refund`, {
+        method: 'POST',
+        body: { reason: refundReason.trim(), idempotencyKey: crypto.randomUUID() },
+      });
+      toast('Refund issued.', 'success');
+      setRefundOpen(false);
+      setRefundReason('');
+      detailQuery.reload();
+    } catch (err) {
+      setRefundError(err instanceof Error ? err.message : 'Refund failed. Please check the transaction status and retry.');
+    } finally {
+      setRefundBusy(false);
+    }
+  }
 
   if (!open) return null;
 
@@ -149,6 +180,37 @@ export function TransactionModal({ transactionId, onClose }: TransactionModalPro
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : null}
+
+            {canRefund ? (
+              <div className="info-card-danger" style={{ marginBottom: 16 }}>
+                <div className="kicker-label kicker-label-danger">Refund (Admin)</div>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+                  Refunds the gross amount through the payment provider. A reason is required and recorded in the audit log.
+                </p>
+                {refundOpen ? (
+                  <div className="inline-action" role="group" aria-label="Confirm refund" style={{ marginTop: 0 }}>
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={refundReason}
+                      onChange={(e) => setRefundReason(e.target.value)}
+                      placeholder="Reason for refund (min. 3 characters)"
+                      aria-label="Refund reason"
+                      data-autofocus
+                    />
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => void submitRefund()} disabled={refundBusy}>
+                      {refundBusy ? 'Refunding…' : 'Confirm refund'}
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRefundOpen(false)} disabled={refundBusy}>Cancel</button>
+                  </div>
+                ) : (
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => setRefundOpen(true)} aria-expanded={refundOpen}>
+                    Refund transaction
+                  </button>
+                )}
+                {refundError ? <div className="alert-error" role="alert" style={{ marginTop: 10 }}>{refundError}</div> : null}
               </div>
             ) : null}
 

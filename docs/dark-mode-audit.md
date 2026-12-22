@@ -102,4 +102,6 @@ Reproduced on the clean baseline (changes stashed) before being attributed:
    can fire before the handler hydrates (passed 3 of 4 observed runs,
    including an isolated rerun with the dark-mode changes applied).
 
-None involve theme code. All remain open as separate fixes.
+None involve theme code. All remain open as separate fixes on the old base —
+note they no longer reproduce after merging `origin/main` (38/38 pass,
+2026-12-22), whose rewritten admin tests superseded them.

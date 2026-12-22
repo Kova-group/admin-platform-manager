@@ -1,38 +1,94 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { apiFetch, qs, type ApiEnvelope } from '@/lib/api';
+import { apiFetch, decodeJwtPayload, qs, type ApiEnvelope } from '@/lib/api';
+import { Avatar } from '@/components/Avatar';
+import type { AdminUserDetail } from '@/lib/types';
 import { useAuth, useUi } from '@/components/providers';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   AlertIcon,
+  BadgeCheckIcon,
+  ChatIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CrownIcon,
   GridIcon,
+  ImageIcon,
+  KeyboardIcon,
   LogoutIcon,
   MenuIcon,
+  PackageIcon,
+  ScrollIcon,
   SearchIcon,
   SettingsIcon,
+  ShoppingBagIcon,
+  TagIcon,
   UsersIcon,
+  WalletIcon,
   XIcon,
 } from '@/components/Icons';
+import { useDialogLifecycle } from '@/lib/useDialog';
 
-const NAV = [
+const NAV_CORE = [
   { href: '/dashboard', label: 'Dashboard', icon: GridIcon, page: 'dashboard' },
   { href: '/users', label: 'Users', icon: UsersIcon, page: 'users' },
   { href: '/reports', label: 'Reports', icon: AlertIcon, page: 'reports' },
 ] as const;
 
+const NAV_PLATFORM = [
+  { href: '/verifications', label: 'Verifications', icon: BadgeCheckIcon, page: 'verifications', adminOnly: true },
+  { href: '/posts', label: 'Listings', icon: PackageIcon, page: 'posts', adminOnly: false },
+  { href: '/transactions', label: 'Transactions', icon: WalletIcon, page: 'transactions', adminOnly: false },
+  { href: '/orders', label: 'Orders', icon: ShoppingBagIcon, page: 'orders', adminOnly: false },
+  { href: '/conversations', label: 'Conversations', icon: ChatIcon, page: 'conversations', adminOnly: true },
+  { href: '/media', label: 'Media', icon: ImageIcon, page: 'media', adminOnly: false },
+  { href: '/categories', label: 'Categories', icon: TagIcon, page: 'categories', adminOnly: true },
+  { href: '/plans', label: 'Plans', icon: CrownIcon, page: 'plans', adminOnly: true },
+  { href: '/audit-logs', label: 'Audit Logs', icon: ScrollIcon, page: 'audit-logs', adminOnly: true },
+] as const;
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { logout } = useAuth();
+  const { logout, token } = useAuth();
   const { dataVersion, setSearchOpen, setFeeOpen } = useUi();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingReports, setPendingReports] = useState<number | null>(null);
   const [feeRate, setFeeRate] = useState<number | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const subscribeCollapsed = useCallback((onChange: () => void) => {
+    window.addEventListener('storage', onChange);
+    window.addEventListener('kova-sidebar-collapsed', onChange);
+    return () => {
+      window.removeEventListener('storage', onChange);
+      window.removeEventListener('kova-sidebar-collapsed', onChange);
+    };
+  }, []);
+  const collapsed = useSyncExternalStore(
+    subscribeCollapsed,
+    () => {
+      try {
+        return localStorage.getItem('kova-sidebar-collapsed') === '1';
+      } catch {
+        return false;
+      }
+    },
+    () => false,
+  );
+
+  function toggleCollapsed() {
+    try {
+      localStorage.setItem('kova-sidebar-collapsed', collapsed ? '0' : '1');
+    } catch {
+      /* ignore */
+    }
+    window.dispatchEvent(new Event('kova-sidebar-collapsed'));
+  }
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -47,6 +103,23 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.body.style.overflow = '';
     };
   }, [sidebarOpen]);
+
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsRef = useDialogLifecycle(shortcutsOpen, () => setShortcutsOpen(false));
+
+  // "?" opens the shortcuts help (when not typing in a field).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      e.preventDefault();
+      setShortcutsOpen(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   // Ctrl/Cmd+K opens global search.
   useEffect(() => {
@@ -71,6 +144,38 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [dataVersion]);
 
+  // Signed-in admin identity: name/avatar/role from their own user record.
+  const [fetchedProfile, setFetchedProfile] = useState<{ name: string; avatar: string | null; role: string | null } | null>(null);
+  const fallbackProfile = useMemo(() => {
+    const claims = decodeJwtPayload(token);
+    const email = typeof claims?.email === 'string' ? claims.email : null;
+    const role = typeof claims?.role === 'string' ? claims.role : null;
+    return email ? { name: email.split('@')[0], avatar: null as string | null, role } : null;
+  }, [token]);
+  const adminProfile = fetchedProfile ?? fallbackProfile;
+  useEffect(() => {
+    const claims = decodeJwtPayload(token);
+    const userId = typeof claims?.id === 'string' ? claims.id : null;
+    if (!userId) return;
+    const controller = new AbortController();
+    apiFetch<ApiEnvelope<AdminUserDetail>>(`/admin/users/${encodeURIComponent(userId)}`, { signal: controller.signal })
+      .then((payload) => {
+        setFetchedProfile({
+          name: payload.data.name,
+          avatar: payload.data.profilePicture ?? null,
+          role: payload.data.role,
+        });
+      })
+      .catch(() => {
+        /* keep the token-claims fallback identity */
+      });
+    return () => controller.abort();
+  }, [token]);
+
+  const adminRoleLabel = adminProfile?.role
+    ? { SUPERADMIN: 'Super Administrator', ADMIN: 'Administrator', MODERATOR: 'Moderator', MERCHANT: 'Merchant', CUSTOMER: 'Customer' }[adminProfile.role] ?? adminProfile.role
+    : 'Administrator';
+
   // Platform fee pill (ADMIN-only endpoint; moderators see an em dash).
   useEffect(() => {
     const controller = new AbortController();
@@ -88,7 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
   return (
-    <div className="app-layout">
+    <div className="app-layout" data-sidebar={collapsed ? 'collapsed' : 'expanded'}>
       <div
         className={`sidebar-overlay${sidebarOpen ? ' active' : ''}`}
         aria-hidden="true"
@@ -121,18 +226,32 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav className="sidebar-nav" aria-label="Admin sections">
           <div className="nav-section-title">Core Management</div>
-          {NAV.map((item) => {
+          {NAV_CORE.map((item) => {
             const Icon = item.icon;
             const active = pathname?.startsWith(item.href) ?? false;
             return (
-              <Link key={item.page} href={item.href} className={`nav-item${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setSidebarOpen(false)}>
+              <Link key={item.page} href={item.href} className={`nav-item${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setSidebarOpen(false)} title={collapsed ? item.label : undefined}>
                 <span className="nav-item-icon">
                   <Icon size={18} />
                 </span>
-                <span>{item.label}</span>
+                <span className="nav-label">{item.label}</span>
                 {item.page === 'reports' && pendingReports !== null && pendingReports > 0 ? (
                   <span className="nav-badge" aria-label={`${pendingReports} new reports`}>{pendingReports}</span>
                 ) : null}
+              </Link>
+            );
+          })}
+
+          <div className="nav-section-title" style={{ marginTop: 20 }}>Platform</div>
+          {NAV_PLATFORM.filter((item) => !item.adminOnly || adminProfile?.role === 'ADMIN' || adminProfile?.role === 'SUPERADMIN').map((item) => {
+            const Icon = item.icon;
+            const active = pathname?.startsWith(item.href) ?? false;
+            return (
+              <Link key={item.page} href={item.href} className={`nav-item${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setSidebarOpen(false)} title={collapsed ? item.label : undefined}>
+                <span className="nav-item-icon">
+                  <Icon size={18} />
+                </span>
+                <span className="nav-label">{item.label}</span>
               </Link>
             );
           })}
@@ -155,26 +274,36 @@ export function AppShell({ children }: { children: ReactNode }) {
             <kbd>Ctrl+K</kbd>
           </button>
 
-          <button type="button" className="nav-item" onClick={() => setFeeOpen(true)}>
+          <button type="button" className="nav-item" onClick={() => setFeeOpen(true)} title={collapsed ? 'Platform Fee Settings' : undefined}>
             <span className="nav-item-icon">
               <SettingsIcon size={18} />
             </span>
-            <span>Platform Fee Settings</span>
+            <span className="nav-label">Platform Fee Settings</span>
           </button>
         </nav>
 
         <div className="sidebar-footer">
           <div className="admin-card">
-            <span className="admin-initials" aria-hidden="true">KA</span>
+            <Avatar url={adminProfile?.avatar} name={adminProfile?.name ?? 'Kova Administrator'} />
             <div className="admin-info">
-              <span className="admin-name">Kova Administrator</span>
-              <span className="admin-role">Internal admin portal</span>
+              <span className="admin-name">{adminProfile?.name ?? 'Kova Administrator'}</span>
+              <span className="admin-role">{adminRoleLabel}</span>
             </div>
           </div>
           <div className="sidebar-actions">
-            <button type="button" className="btn-sidebar-action logout" onClick={handleLogout} title="Safely sign out of admin session">
+            <button
+              type="button"
+              className="sidebar-collapse-btn"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? <ChevronRightIcon size={16} /> : <ChevronLeftIcon size={16} />}
+            </button>
+            <button type="button" className="btn-sidebar-action logout" onClick={handleLogout} title="Safely sign out of admin session" aria-label="Logout">
               <LogoutIcon size={14} />
-              Logout
+              <span className="logout-label">Logout</span>
             </button>
           </div>
         </div>
@@ -202,7 +331,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="topbar-right">
-            <ThemeToggle />
             <button
               type="button"
               className="platform-pill"
@@ -219,14 +347,53 @@ export function AppShell({ children }: { children: ReactNode }) {
               <strong style={{ color: 'var(--text-main)' }}>{todayLabel}</strong>
             </div>
 
-            <span className="admin-initials" style={{ width: 32, height: 32, fontSize: '0.68rem' }} title="Kova Administrator" aria-label="Signed in as Kova Administrator" role="img">
-              KA
+            <button
+              type="button"
+              className="btn btn-icon btn-outline"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+            >
+              <KeyboardIcon size={18} />
+            </button>
+
+            <ThemeToggle />
+
+            <span title={adminProfile?.name ? `Signed in as ${adminProfile.name}` : undefined} aria-label={adminProfile?.name ? `Signed in as ${adminProfile.name}` : undefined} role="img" style={{ display: 'inline-flex' }}>
+              <Avatar url={adminProfile?.avatar} name={adminProfile?.name ?? 'Kova Administrator'} className="admin-topbar-avatar" />
             </span>
           </div>
         </header>
 
         {children}
       </main>
+
+      {shortcutsOpen ? (
+        <div className="modal-overlay active" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setShortcutsOpen(false); }}>
+          <div className="modal-dialog" ref={shortcutsRef} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1} style={{ maxWidth: 420 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Keyboard shortcuts</h3>
+              <button type="button" className="btn btn-icon btn-outline" onClick={() => setShortcutsOpen(false)} aria-label="Close shortcuts">
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gap: 10, fontSize: '0.86rem' }}>
+              {[
+                ['Ctrl + K (⌘K on Mac)', 'Open global search'],
+                ['↑ / ↓ + Enter', 'Navigate and open a search result'],
+                ['Esc', 'Close dialog, drawer, or mobile menu'],
+                ['Tab / Shift + Tab', 'Move through controls (trapped inside dialogs)'],
+                ['?', 'This shortcuts help'],
+              ].map(([keys, desc]) => (
+                <div key={keys} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <kbd style={{ fontFamily: 'inherit', fontSize: '0.74rem', fontWeight: 700, background: 'var(--bg-surface)', border: '1px solid var(--border-light)', boxShadow: '0 1px 0 var(--border-light)', padding: '2px 8px', borderRadius: 'var(--radius-sm)', whiteSpace: 'nowrap' }}>{keys}</kbd>
+                  <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

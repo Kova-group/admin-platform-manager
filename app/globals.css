@@ -3174,6 +3174,12 @@ textarea.field-input { resize: vertical; min-height: 64px; line-height: 1.45; }
   border: 1px solid var(--badge-warning-border);
 }
 
+.type-superadmin {
+  background: var(--badge-purple-bg);
+  color: var(--badge-purple-text);
+  border: 1px solid var(--badge-purple-border);
+}
+
 /* Reduced motion: disable non-essential animation/transition */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -3184,4 +3190,158 @@ textarea.field-input { resize: vertical; min-height: 64px; line-height: 1.45; }
   }
   .live-indicator-dot { animation: none; }
   .skeleton { animation: none; }
+}
+
+/* ==========================================================================
+   COLLAPSED SIDEBAR (desktop icon rail, data-sidebar="collapsed")
+   ========================================================================== */
+.app-layout[data-sidebar="collapsed"] {
+  --sidebar-width: 76px;
+}
+
+.app-layout[data-sidebar="collapsed"] .sidebar-nav {
+  padding: 20px 10px;
+  align-items: center;
+}
+
+.app-layout[data-sidebar="collapsed"] .nav-section-title,
+.app-layout[data-sidebar="collapsed"] .admin-info,
+.app-layout[data-sidebar="collapsed"] .nav-search-text,
+.app-layout[data-sidebar="collapsed"] .nav-label,
+.app-layout[data-sidebar="collapsed"] .logout-label {
+  display: none;
+}
+
+.app-layout[data-sidebar="collapsed"] .sidebar-actions .btn-sidebar-action {
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.app-layout[data-sidebar="collapsed"] .sidebar-header {
+  justify-content: center;
+  padding: 16px 8px;
+}
+
+.app-layout[data-sidebar="collapsed"] .sidebar-logo {
+  max-width: 34px;
+}
+
+.app-layout[data-sidebar="collapsed"] .nav-item {
+  justify-content: center;
+  padding: 11px 0;
+  width: 44px;
+}
+
+.app-layout[data-sidebar="collapsed"] .nav-item:hover {
+  transform: none;
+}
+
+.app-layout[data-sidebar="collapsed"] .nav-item kbd,
+.app-layout[data-sidebar="collapsed"] .nav-badge {
+  display: none;
+}
+
+.app-layout[data-sidebar="collapsed"] .nav-search-trigger {
+  justify-content: center;
+  width: 44px;
+  padding: 7px 0;
+}
+
+.app-layout[data-sidebar="collapsed"] .admin-card {
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.app-layout[data-sidebar="collapsed"] .sidebar-actions {
+  justify-content: center;
+}
+
+.sidebar-collapse-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--trans-fast), color var(--trans-fast), border-color var(--trans-fast);
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--bg-surface);
+  color: var(--text-main);
+}
+
+/* Collapse only applies above the mobile-drawer breakpoint */
+@media (max-width: 860px) {
+  .app-layout[data-sidebar="collapsed"] { --sidebar-width: 270px; }
+  .sidebar-collapse-btn { display: none; }
+  .app-layout[data-sidebar="collapsed"] .nav-section-title { display: block; }
+  .app-layout[data-sidebar="collapsed"] .admin-info { display: flex; }
+  .app-layout[data-sidebar="collapsed"] .nav-search-text { display: flex; }
+  .app-layout[data-sidebar="collapsed"] .nav-label { display: inline; }
+  .app-layout[data-sidebar="collapsed"] .logout-label { display: inline; }
+  .app-layout[data-sidebar="collapsed"] .nav-item kbd { display: block; }
+  .app-layout[data-sidebar="collapsed"] .nav-badge { display: inline-block; }
+  .app-layout[data-sidebar="collapsed"] .nav-item { justify-content: flex-start; width: 100%; padding: 11px 14px; }
+  .app-layout[data-sidebar="collapsed"] .nav-search-trigger { justify-content: flex-start; width: 100%; padding: 10px 12px; }
+  .app-layout[data-sidebar="collapsed"] .sidebar-nav { align-items: stretch; padding: 20px 14px; }
+  .app-layout[data-sidebar="collapsed"] .sidebar-header { justify-content: space-between; padding: 16px 20px; }
+  .app-layout[data-sidebar="collapsed"] .sidebar-logo { max-width: 130px; }
+  .app-layout[data-sidebar="collapsed"] .admin-card { justify-content: flex-start; padding: 8px 10px; }
+}
+
+/* ==========================================================================
+   CARD HEADER / GRID ITEM SHRINK FIXES (Recent Transactions compaction)
+   ========================================================================== */
+.transactions-activity-grid > *,
+.performers-grid > *,
+.stat-grid > * {
+  min-width: 0;
+}
+
+.card-title-group {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.card-title-group h2 {
+  overflow-wrap: anywhere;
+}
+
+.card-title-group p {
+  overflow-wrap: anywhere;
+}
+
+.card-header {
+  min-width: 0;
+}
+
+/* Retention heatmap cells */
+.retention-table td.retention-cell {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  min-width: 64px;
+}
+
+/* Engagement/theme toggle alignment in topbar */
+.topbar-right .btn-icon {
+  background: var(--bg-card);
+}
+
+.admin-topbar-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  border: 2px solid var(--kova-emerald);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
 }
