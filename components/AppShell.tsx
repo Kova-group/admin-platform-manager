@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { logout, token } = useAuth();
-  const { dataVersion, setSearchOpen, setFeeOpen } = useUi();
+  const { dataVersion, setSearchOpen, setFeeOpen, setPaystackModeOpen } = useUi();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingReports, setPendingReports] = useState<number | null>(null);
@@ -279,6 +279,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <SettingsIcon size={18} />
             </span>
             <span className="nav-label">Platform Fee Settings</span>
+          </button>
+
+          <button type="button" className="nav-item" onClick={() => setPaystackModeOpen(true)} title={collapsed ? 'Paystack Mode (Sandbox / Live)' : undefined}>
+            <span className="nav-item-icon">
+              <WalletIcon size={18} />
+            </span>
+            <span className="nav-label">Paystack Mode</span>
           </button>
         </nav>
 

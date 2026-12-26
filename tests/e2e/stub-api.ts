@@ -429,6 +429,14 @@ export async function stubApi(page: Page): Promise<void> {
       if (method === 'PATCH') return json(route, { success: true, message: 'Platform fee updated', data: { ratePercent: 5 } });
       return json(route, { success: true, data: { ratePercent: 4.9 } });
     }
+    if (path === '/admin/settings/paystack-mode') {
+      if (method === 'PATCH') {
+        const body = (route.request().postDataJSON() ?? {}) as { mode?: string };
+        const mode = body.mode === 'live' ? 'live' : 'test';
+        return json(route, { success: true, message: `Paystack mode switched to ${mode}`, data: { mode, testConfigured: true, liveConfigured: true } });
+      }
+      return json(route, { success: true, data: { mode: 'test', testConfigured: true, liveConfigured: true } });
+    }
     if (path === '/admin/analytics/overview') return json(route, { success: true, data: overview });
     if (path === '/admin/analytics/chart') return json(route, { success: true, data: { bucket: 'month', metric: 'value', series: chartSeries } });
     if (path === '/admin/analytics/top-merchants') return json(route, { success: true, data: topMerchants });
