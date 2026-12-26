@@ -10,6 +10,7 @@ import { GlobalSearchModal } from '@/components/drawers/GlobalSearchModal';
 import { FeeModal } from '@/components/drawers/FeeModal';
 import { PaystackModeModal } from '@/components/drawers/PaystackModeModal';
 import { CheckIcon, XIcon, AlertIcon } from '@/components/Icons';
+import type { PaystackModeStatus } from '@/lib/types';
 
 interface AuthContextValue {
   ready: boolean;
@@ -47,6 +48,7 @@ interface UiContextValue {
   setFeeOpen: (open: boolean) => void;
   paystackModeOpen: boolean;
   setPaystackModeOpen: (open: boolean) => void;
+  paystackModeStatus: PaystackModeStatus | null;
 }
 
 const UiContext = createContext<UiContextValue | null>(null);
@@ -109,6 +111,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [feeOpen, setFeeOpen] = useState(false);
   const [paystackModeOpen, setPaystackModeOpen] = useState(false);
+  const [paystackModeStatus, setPaystackModeStatus] = useState<PaystackModeStatus | null>(null);
   const toastId = useRef(0);
 
   const toast = useCallback((message: string, kind: ToastKind = 'success') => {
@@ -183,6 +186,25 @@ export function Providers({ children }: { children: ReactNode }) {
 
   const bumpDataVersion = useCallback(() => setDataVersion((v) => v + 1), []);
 
+  // Current Paystack mode for the topbar badge and mode-scoped data views.
+  // ADMIN-only endpoint: moderators (403) and signed-out states stay null,
+  // which hides the badge. Refetched whenever dataVersion bumps (the mode
+  // modal bumps it after a successful switch).
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    apiFetch<ApiEnvelope<PaystackModeStatus>>('/admin/settings/paystack-mode')
+      .then((payload) => {
+        if (!cancelled) setPaystackModeStatus(payload.data);
+      })
+      .catch(() => {
+        if (!cancelled) setPaystackModeStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, dataVersion]);
+
   const ui = useMemo<UiContextValue>(
     () => ({
       toast,
@@ -198,8 +220,9 @@ export function Providers({ children }: { children: ReactNode }) {
       setFeeOpen,
       paystackModeOpen,
       setPaystackModeOpen,
+      paystackModeStatus,
     }),
-    [toast, dataVersion, bumpDataVersion, searchOpen, feeOpen, paystackModeOpen],
+    [toast, dataVersion, bumpDataVersion, searchOpen, feeOpen, paystackModeOpen, paystackModeStatus],
   );
 
   const auth = useMemo<AuthContextValue>(

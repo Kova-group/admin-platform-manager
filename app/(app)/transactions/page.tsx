@@ -7,6 +7,7 @@ import { useUi } from '@/components/providers';
 import { ErrorState, EmptyState, SkeletonRows } from '@/components/States';
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, RefreshIcon, SearchIcon } from '@/components/Icons';
 import { formatDate, formatKobo, personName } from '@/lib/format';
+import { EnvironmentBadge } from '@/components/EnvironmentBadge';
 import type { TransactionSummary } from '@/lib/types';
 
 const PAGE_SIZE = 20;
@@ -14,11 +15,15 @@ const TYPE_OPTIONS = ['SUBSCRIPTION', 'POST_PAYMENT', 'WITHDRAWAL', 'REFUND', 'R
 const STATUS_OPTIONS = ['PENDING', 'PROCESSING', 'SUCCESS', 'FAILED', 'REVERSED', 'REFUNDED'];
 
 export default function TransactionsPage() {
-  const { openTransaction, toast } = useUi();
+  const { openTransaction, toast, paystackModeStatus } = useUi();
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  // Defaults to the currently active Paystack mode (until the admin picks
+  // a scope explicitly), so the list updates when the mode toggles.
+  const [envOverride, setEnvOverride] = useState<string | null>(null);
+  const envFilter = envOverride ?? (paystackModeStatus ? (paystackModeStatus.mode === 'live' ? 'LIVE' : 'TEST') : 'all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -37,6 +42,7 @@ export default function TransactionsPage() {
     search: search || undefined,
     type: typeFilter === 'all' ? undefined : typeFilter,
     status: statusFilter === 'all' ? undefined : statusFilter,
+    environment: envFilter === 'all' ? undefined : envFilter,
     from: from || undefined,
     to: to || undefined,
   });
@@ -44,6 +50,7 @@ export default function TransactionsPage() {
     search: search || undefined,
     type: typeFilter === 'all' ? undefined : typeFilter,
     status: statusFilter === 'all' ? undefined : statusFilter,
+    environment: envFilter === 'all' ? undefined : envFilter,
     from: from || undefined,
     to: to || undefined,
   });
@@ -55,12 +62,13 @@ export default function TransactionsPage() {
   const total = txQuery.data?.total ?? 0;
   const hasNext = Boolean(txQuery.data?.hasNext);
 
-  const filtersActive = searchInput || typeFilter !== 'all' || statusFilter !== 'all' || from || to;
+  const filtersActive = searchInput || typeFilter !== 'all' || statusFilter !== 'all' || envFilter !== 'all' || from || to;
   function resetFilters() {
     setSearchInput('');
     setSearch('');
     setTypeFilter('all');
     setStatusFilter('all');
+    setEnvOverride(null);
     setFrom('');
     setTo('');
     setPage(1);
@@ -111,6 +119,14 @@ export default function TransactionsPage() {
             {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+        <div>
+          <label className="sr-only" htmlFor="tx-filter-environment">Paystack environment</label>
+          <select id="tx-filter-environment" className="select-custom" value={envFilter} onChange={(e) => { setEnvOverride(e.target.value); setPage(1); }}>
+            <option value="all">All Environments</option>
+            <option value="TEST">Sandbox (Test)</option>
+            <option value="LIVE">Live</option>
+          </select>
+        </div>
         <div className="custom-date-inputs">
           <label>
             <span className="sr-only">From date</span>
@@ -149,6 +165,7 @@ export default function TransactionsPage() {
                     <th scope="col">Item</th>
                     <th scope="col">Parties</th>
                     <th scope="col">Type</th>
+                    <th scope="col">Environment</th>
                     <th scope="col">Amount</th>
                     <th scope="col">Fee</th>
                     <th scope="col">Status</th>
@@ -166,6 +183,7 @@ export default function TransactionsPage() {
                       <td style={{ minWidth: 160, overflowWrap: 'break-word' }}>{tx.listingName ?? '—'}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{personName(tx.payer)} → {personName(tx.payee)}</td>
                       <td>{tx.type}</td>
+                      <td><EnvironmentBadge environment={tx.paymentGateway?.environment ?? tx.environment} /></td>
                       <td className="price-tag nowrap-cell">{formatKobo(tx.amount)}</td>
                       <td className="fee-tag nowrap-cell">{formatKobo(tx.platformCharge)}</td>
                       <td><span className={`status-badge status-${tx.status.toLowerCase()}`}>{tx.status}</span></td>

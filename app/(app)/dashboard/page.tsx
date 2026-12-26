@@ -7,6 +7,7 @@ import { apiFetch, downloadCsv, qs, type ApiEnvelope, type Paginated } from '@/l
 import { useAsyncData } from '@/lib/useAsyncData';
 import { useUi } from '@/components/providers';
 import { Avatar } from '@/components/Avatar';
+import { EnvironmentBadge } from '@/components/EnvironmentBadge';
 import { ErrorState, EmptyState, SkeletonCards } from '@/components/States';
 import {
   AnalyticsIcon,
@@ -154,7 +155,7 @@ function TopMerchantList({
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { openUser, openTransaction, setFeeOpen, toast } = useUi();
+  const { openUser, openTransaction, setFeeOpen, toast, paystackModeStatus } = useUi();
   const [retentionGrain, setRetentionGrain] = useState<'week' | 'month'>('week');
 
   const [rangeKey, setRangeKey] = useState<RangeKey>('this_year');
@@ -187,17 +188,24 @@ export default function DashboardPage() {
 
   const bucket = daysBetween(range.from, range.to) > 62 ? 'month' : 'day';
 
+  // Money data follows the active Paystack mode (topbar badge): the
+  // backend computes overview/chart/recent-tx money figures for the
+  // requested environment live from transactions. When the mode is not
+  // yet known (moderators), no environment is sent and the backend
+  // returns all-environment figures.
+  const envParam = paystackModeStatus ? (paystackModeStatus.mode === 'live' ? 'LIVE' : 'TEST') : undefined;
+
   const dashQuery = useAsyncData<DashData>(
-    `${range.from}|${range.to}|${bucket}|${metric}|${nonce}|${retentionGrain}`,
+    `${range.from}|${range.to}|${bucket}|${metric}|${nonce}|${retentionGrain}|${envParam ?? 'ALL'}`,
     async (signal) => {
       const rangeQs = { from: range.from, to: range.to };
       const settled = await Promise.allSettled([
-        apiFetch<ApiEnvelope<AnalyticsOverview>>(`/admin/analytics/overview${qs(rangeQs)}`, { signal }),
-        apiFetch<ApiEnvelope<{ series: ChartPoint[] }>>(`/admin/analytics/chart${qs({ ...rangeQs, bucket, metric })}`, { signal }),
+        apiFetch<ApiEnvelope<AnalyticsOverview>>(`/admin/analytics/overview${qs({ ...rangeQs, environment: envParam })}`, { signal }),
+        apiFetch<ApiEnvelope<{ series: ChartPoint[] }>>(`/admin/analytics/chart${qs({ ...rangeQs, bucket, metric, environment: envParam })}`, { signal }),
         apiFetch<ApiEnvelope<TopMerchant[]>>(`/admin/analytics/top-merchants${qs({ ...rangeQs, kind: 'vendors', limit: 5 })}`, { signal }),
         apiFetch<ApiEnvelope<TopMerchant[]>>(`/admin/analytics/top-merchants${qs({ ...rangeQs, kind: 'agents', limit: 5 })}`, { signal }),
         apiFetch<ApiEnvelope<TopCategory[]>>(`/admin/analytics/top-categories${qs({ ...rangeQs, limit: 5 })}`, { signal }),
-        apiFetch<ApiEnvelope<TransactionSummary[]>>(`/admin/dashboard/recent-transactions${qs({ limit: 8 })}`, { signal }),
+        apiFetch<ApiEnvelope<TransactionSummary[]>>(`/admin/dashboard/recent-transactions${qs({ limit: 8, environment: envParam })}`, { signal }),
         apiFetch<ApiEnvelope<Funnel>>(`/admin/analytics/funnel${qs(rangeQs)}`, { signal }),
         apiFetch<ApiEnvelope<RetentionData>>(`/admin/analytics/retention${qs({ ...rangeQs, grain: retentionGrain })}`, { signal }),
         apiFetch<ApiEnvelope<SearchAnalytics>>(`/admin/analytics/search${qs(rangeQs)}`, { signal }),
@@ -486,7 +494,8 @@ export default function DashboardPage() {
                           <td className="price-tag nowrap-cell">{formatKobo(tx.amount)}</td>
                           <td className="fee-tag nowrap-cell">{formatKobo(tx.platformCharge)}</td>
                           <td>
-                            <span className={`status-badge status-${tx.status.toLowerCase()}`}>{tx.status}</span>
+                            <span className={`status-badge status-${tx.status.toLowerCase()}`}>{tx.status}</span>{' '}
+                            <EnvironmentBadge environment={tx.paymentGateway?.environment ?? tx.environment} />
                           </td>
                           <td>
                             <button type="button" className="btn btn-outline btn-sm" onClick={() => openTransaction(tx.id)} aria-label={`Details for transaction ${tx.id}`}>

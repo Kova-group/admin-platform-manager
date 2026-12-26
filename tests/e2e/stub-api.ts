@@ -228,7 +228,8 @@ const txSummary = {
   payerId: USER_1,
   payeeId: USER_2,
   postId: null,
-  paymentGateway: { provider: 'paystack', providerRef: 'PSK_test_1', status: 'success' },
+  paymentGateway: { provider: 'paystack', providerRef: 'PSK_test_1', status: 'success', environment: 'TEST' },
+  environment: 'TEST',
   payer: { id: USER_1, firstname: 'Adaeze', lastname: 'Vendor', username: 'adaeze', email: 'adaeze@example.com' },
   payee: { id: USER_2, firstname: 'Bello', lastname: 'Agent', username: 'bello', email: 'bello@example.com' },
   listingName: 'iPhone 15 Pro',
@@ -399,6 +400,8 @@ function csv(route: Route, filename: string) {
 }
 
 export async function stubApi(page: Page): Promise<void> {
+  // Stateful Paystack mode for badge/toggle flows (reset per test).
+  let paystackMode: 'test' | 'live' = 'test';
   // Matches the production API origin and any local-backend origin
   // (NEXT_PUBLIC_KOVA_API_BASE_URL=http://localhost:<port>/api/v1).
   await page.route('**/api/v1/**', async (route) => {
@@ -432,10 +435,10 @@ export async function stubApi(page: Page): Promise<void> {
     if (path === '/admin/settings/paystack-mode') {
       if (method === 'PATCH') {
         const body = (route.request().postDataJSON() ?? {}) as { mode?: string };
-        const mode = body.mode === 'live' ? 'live' : 'test';
-        return json(route, { success: true, message: `Paystack mode switched to ${mode}`, data: { mode, testConfigured: true, liveConfigured: true } });
+        paystackMode = body.mode === 'live' ? 'live' : 'test';
+        return json(route, { success: true, message: `Paystack mode switched to ${paystackMode}`, data: { mode: paystackMode, testConfigured: true, liveConfigured: true } });
       }
-      return json(route, { success: true, data: { mode: 'test', testConfigured: true, liveConfigured: true } });
+      return json(route, { success: true, data: { mode: paystackMode, testConfigured: true, liveConfigured: true } });
     }
     if (path === '/admin/analytics/overview') return json(route, { success: true, data: overview });
     if (path === '/admin/analytics/chart') return json(route, { success: true, data: { bucket: 'month', metric: 'value', series: chartSeries } });
@@ -465,8 +468,13 @@ export async function stubApi(page: Page): Promise<void> {
     }
     if (path === '/admin/analytics/retention') return json(route, { success: true, data: retentionData });
     if (path === '/admin/analytics/search') return json(route, { success: true, data: searchAnalyticsData });
-    if (path === '/admin/dashboard/recent-transactions') return json(route, { success: true, data: [txSummary] });
+    if (path === '/admin/dashboard/recent-transactions') {
+      const env = url.searchParams.get('environment');
+      return json(route, { success: true, data: env === 'LIVE' ? [] : [txSummary] });
+    }
     if (path === '/admin/transactions' ) {
+      const env = url.searchParams.get('environment');
+      if (env === 'LIVE') return json(route, { success: true, data: [], page: 1, limit: 20, total: 0, hasNext: false });
       return json(route, { success: true, data: [txSummary], page: 1, limit: 20, total: 1, hasNext: false });
     }
     if (path.startsWith('/admin/transactions/')) {
