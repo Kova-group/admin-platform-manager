@@ -162,7 +162,14 @@ export interface TransactionSummary {
   payer: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
   payee: { id: string; firstname?: string | null; lastname?: string | null; username?: string | null; email?: string } | null;
   listingName: string | null;
-  paymentGateway?: { provider: string; providerRef: string; status: string } | null;
+  paymentGateway?: { provider: string; providerRef: string; status: string; environment?: string | null } | null;
+  environment?: string | null;
+}
+
+export interface PaystackModeStatus {
+  mode: 'test' | 'live';
+  testConfigured: boolean;
+  liveConfigured: boolean;
 }
 
 export interface TransactionDetail extends TransactionSummary {
@@ -243,6 +250,7 @@ export interface ReviewItem {
 export interface AnalyticsOverview {
   from: string;
   to: string;
+  environment?: string;
   rollupDays: number;
   partialHistory: boolean;
   totals: {

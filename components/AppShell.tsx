@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { logout, token } = useAuth();
-  const { dataVersion, setSearchOpen, setFeeOpen, setPaystackModeOpen } = useUi();
+  const { dataVersion, setSearchOpen, setFeeOpen, setPaystackModeOpen, paystackModeStatus } = useUi();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingReports, setPendingReports] = useState<number | null>(null);
@@ -338,6 +338,32 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="topbar-right">
+            {paystackModeStatus ? (
+              <button
+                type="button"
+                className="platform-pill"
+                onClick={() => setPaystackModeOpen(true)}
+                title={
+                  paystackModeStatus.mode === 'live'
+                    ? 'Paystack LIVE mode — real charges. Click to switch.'
+                    : 'Paystack SANDBOX mode — test keys, no real charges. Click to switch.'
+                }
+                aria-label={`Paystack mode: ${paystackModeStatus.mode === 'live' ? 'Live' : 'Sandbox'}. Open Paystack mode settings.`}
+                style={
+                  paystackModeStatus.mode === 'live'
+                    ? { background: 'var(--status-failed-bg)', borderColor: 'var(--badge-danger-border)', color: 'var(--danger-emphasis)' }
+                    : { background: 'var(--status-pending-bg)', borderColor: 'var(--badge-warning-border)', color: 'var(--warning-emphasis)' }
+                }
+              >
+                <span
+                  className="live-indicator-dot"
+                  aria-hidden="true"
+                  style={{ backgroundColor: paystackModeStatus.mode === 'live' ? 'var(--status-failed)' : 'var(--warning-emphasis)' }}
+                />
+                <span>{paystackModeStatus.mode === 'live' ? 'LIVE' : 'SANDBOX'}</span>
+              </button>
+            ) : null}
+
             <button
               type="button"
               className="platform-pill"
