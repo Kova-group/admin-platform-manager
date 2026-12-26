@@ -21,6 +21,17 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
   const [error, setError] = useState('');
   const loading = rate === '' && !error;
 
+  // Referral reward: independent share (percent) of the platform fee paid
+  // to a referrer on the referred buyer's first qualifying sale. Loaded
+  // and saved separately from the platform fee so changing one never
+  // touches the other.
+  const [refRate, setRefRate] = useState('');
+  const [refReason, setRefReason] = useState('');
+  const [refBusy, setRefBusy] = useState(false);
+  const [refError, setRefError] = useState('');
+  const [refNotice, setRefNotice] = useState('');
+  const refLoading = refRate === '' && !refError;
+
   // The entered rate is the base (tier 1). The backend returns the full
   // derived tier schedule ({minNaira,maxNaira,ratePercent}[]); when editing,
   // preview scales those server tiers proportionally from the loaded base.
@@ -48,6 +59,14 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the current fee rate.');
+      });
+    apiFetch<ApiEnvelope<{ ratePercent: number }>>('/admin/settings/referral-reward')
+      .then((payload) => {
+        if (cancelled) return;
+        setRefRate(String(payload.data.ratePercent));
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setRefError(err instanceof Error ? err.message : 'Could not load the referral reward rate.');
       });
     return () => {
       cancelled = true;
@@ -78,11 +97,41 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
     }
   }
 
+  async function submitReferral(e: React.FormEvent) {
+    e.preventDefault();
+    setRefBusy(true);
+    setRefError('');
+    setRefNotice('');
+    try {
+      const ratePercent = Number(refRate);
+      if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 100) {
+        throw new Error('Enter a referral reward between 0% and 100%.');
+      }
+      if (Math.abs(ratePercent * 100 - Math.round(ratePercent * 100)) > 1e-9) {
+        throw new Error('Enter a referral reward with at most two decimal places.');
+      }
+      if (refReason.trim().length < 3) throw new Error('A reason of at least 3 characters is required (recorded in the audit log).');
+      const updated = await apiFetch<ApiEnvelope<{ ratePercent: number }>>('/admin/settings/referral-reward', {
+        method: 'PATCH',
+        body: { ratePercent, reason: refReason.trim() },
+      });
+      setRefRate(String(updated.data.ratePercent));
+      setRefReason('');
+      setRefNotice(`Referral reward updated to ${updated.data.ratePercent}%. New checkouts are charged at this rate; reserved checkouts keep their frozen rate.`);
+      toast(`Referral reward updated to ${updated.data.ratePercent}%.`, 'success');
+      bumpDataVersion();
+    } catch (err) {
+      setRefError(err instanceof Error ? err.message : 'Could not update the referral reward rate.');
+    } finally {
+      setRefBusy(false);
+    }
+  }
+
   if (!open) return null;
 
   return (
     <div className="modal-overlay active" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="fee-modal-title" tabIndex={-1} style={{ maxWidth: 440 }}>
+      <div className="modal-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="fee-modal-title" tabIndex={-1} style={{ maxWidth: 480 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <h3 id="fee-modal-title" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-main)' }}>Platform Transaction Fee</h3>
           <button type="button" className="btn btn-icon btn-outline" onClick={onClose} aria-label="Close fee settings">
@@ -143,6 +192,55 @@ export function FeeModal({ open, onClose }: FeeModalProps) {
             </button>
           </div>
         </form>
+
+        <div style={{ borderTop: '1px solid var(--border-color, #e5e7eb)', marginTop: 24, paddingTop: 20 }}>
+          <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: 8 }}>Referral Reward</h4>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 16, lineHeight: 1.45 }}>
+            Share of the platform fee paid to a referrer when their referred buyer completes a first qualifying sale (subtotal ₦10,000 or more). The rate is frozen on each checkout when it starts and applies to that sale only. <strong>100%</strong> pays the whole platform fee; <strong>0%</strong> pays no reward (the first qualifying sale still uses up the one-time eligibility). Independent of the platform fee rate above. ADMIN role required; recorded in the audit log.
+          </p>
+
+          <form onSubmit={submitReferral} className="field-stack" noValidate>
+            {refError ? <div className="alert-error" role="alert">{refError}</div> : null}
+            {refNotice ? <div className="alert-info" role="status">{refNotice}</div> : null}
+            <div>
+              <label className="field-label" htmlFor="referral-rate-input">Referral Reward (% of platform fee)</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="referral-rate-input"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  className="field-input"
+                  style={{ paddingRight: 34 }}
+                  value={refRate}
+                  onChange={(e) => setRefRate(e.target.value)}
+                  required
+                  disabled={refLoading}
+                />
+                <span aria-hidden="true" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontWeight: 700 }}>%</span>
+              </div>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="referral-reason-input">Reason for change <span className="field-hint">(required, audited)</span></label>
+              <input
+                id="referral-reason-input"
+                type="text"
+                className="field-input"
+                value={refReason}
+                onChange={(e) => setRefReason(e.target.value)}
+                placeholder="e.g. Launch referral campaign"
+                required
+                minLength={3}
+              />
+            </div>
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary" disabled={refBusy || refLoading}>
+                {refBusy ? 'Updating…' : 'Update Referral Reward'}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );

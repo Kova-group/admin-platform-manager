@@ -16,6 +16,9 @@ export const MEDIA_1 = '01900000-0000-7000-8000-0000000000d9';
 export const REPORT_1 = '01900000-0000-7000-8000-0000000000a1';
 export const REVIEW_1 = '01900000-0000-7000-8000-0000000000b1';
 export const TX_1 = '01900000-0000-7000-8000-0000000000c1';
+export const REFERRAL_USE_1 = '01900000-0000-7000-8000-0000000000e7';
+export const REFERRAL_EARNING_1 = '01900000-0000-7000-8000-0000000000e8';
+export const REFERRAL_CREDIT_TX = '01900000-0000-7000-8000-0000000000e9';
 export const PLAN_GOLD = '01900000-0000-7000-8000-0000000000d1';
 export const CAT_1 = '01900000-0000-7000-8000-0000000000e1';
 
@@ -402,6 +405,8 @@ function csv(route: Route, filename: string) {
 export async function stubApi(page: Page): Promise<void> {
   // Stateful Paystack mode for badge/toggle flows (reset per test).
   let paystackMode: 'test' | 'live' = 'test';
+  // Stateful referral reward rate (reset per test).
+  let referralRate = 100;
   // Matches the production API origin and any local-backend origin
   // (NEXT_PUBLIC_KOVA_API_BASE_URL=http://localhost:<port>/api/v1).
   await page.route('**/api/v1/**', async (route) => {
@@ -439,6 +444,96 @@ export async function stubApi(page: Page): Promise<void> {
         return json(route, { success: true, message: `Paystack mode switched to ${paystackMode}`, data: { mode: paystackMode, testConfigured: true, liveConfigured: true } });
       }
       return json(route, { success: true, data: { mode: paystackMode, testConfigured: true, liveConfigured: true } });
+    }
+    if (path === '/admin/settings/referral-reward') {
+      if (method === 'PATCH') {
+        const body = (route.request().postDataJSON() ?? {}) as { ratePercent?: unknown; reason?: unknown };
+        const ratePercent = Number(body.ratePercent);
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        const twoDecimals = Number.isFinite(ratePercent) && Math.abs(ratePercent * 100 - Math.round(ratePercent * 100)) < 1e-9;
+        if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 100 || !twoDecimals) {
+          return json(route, { success: false, message: 'ratePercent must be a number between 0 and 100 with at most two decimal places' }, 400);
+        }
+        if (reason.length < 3) return json(route, { success: false, message: 'Reason is required' }, 400);
+        referralRate = ratePercent;
+        return json(route, { success: true, message: 'Referral reward updated', data: { ratePercent: referralRate } });
+      }
+      return json(route, { success: true, data: { ratePercent: referralRate } });
+    }
+    if (path === '/admin/referrals/referrers') {
+      return json(route, {
+        success: true,
+        data: [{
+          referrerUser: { id: USER_1, username: 'ada_creates', email: 'ada@example.test', firstname: 'Ada', lastname: 'Creates', fullName: 'Ada Creates' },
+          legacyCode: 'ref_ABC123DEF0',
+          shareableCode: 'ada_creates',
+          referralCount: 1,
+          lifetimeReferrals: 1,
+          completedCount: 1,
+          earnings: { total: 225000, pending: 0, paid: 225000, currency: 'NGN' },
+          referralSince: '2026-12-20T10:00:00.000Z',
+        }],
+        page: 1, limit: 20, total: 1, hasNext: false,
+      });
+    }
+    if (path === '/admin/referrals') {
+      const status = url.searchParams.get('status');
+      const item = {
+        id: REFERRAL_USE_1,
+        status: 'COMPLETED',
+        commissionsEarned: 1,
+        commissionsTotal: 1,
+        createdAt: '2026-12-20T10:00:00.000Z',
+        referrer: { id: USER_1, username: 'ada_creates', email: 'ada@example.test', firstname: 'Ada', lastname: 'Creates', fullName: 'Ada Creates', legacyCode: 'ref_ABC123DEF0', shareableCode: 'ada_creates' },
+        referredUser: { id: USER_2, username: 'bola_buys', email: 'bola@example.test', firstname: 'Bola', lastname: 'Buys', fullName: 'Bola Buys' },
+        earnings: {
+          count: 1, total: 225000, paid: 225000, pending: 0, cancelled: 0,
+          events: [{
+            id: REFERRAL_EARNING_1, amount: 225000, currency: 'NGN', status: 'PAID',
+            rewardBaseKobo: '900000', rewardRateBps: 2500,
+            creditTransactionId: REFERRAL_CREDIT_TX, qualifyingTransactionId: TX_1,
+            createdAt: '2026-12-21T09:00:00.000Z',
+          }],
+        },
+      };
+      const filtered = status && status !== item.status ? [] : [item];
+      return json(route, {
+        success: true,
+        data: filtered,
+        page: 1, limit: 20, total: filtered.length, hasNext: false,
+        summary: {
+          byStatus: { PENDING: 0, ACTIVE: 0, COMPLETED: 1 },
+          earnings: { total: 225000, pending: 0, paid: 225000, cancelled: 0, currency: 'NGN' },
+          reservedCheckouts: 1,
+        },
+      });
+    }
+    if (path.startsWith('/admin/referrals/')) {
+      return json(route, {
+        success: true,
+        data: {
+          id: REFERRAL_USE_1,
+          status: 'COMPLETED',
+          commissionsEarned: 1,
+          commissionsTotal: 1,
+          createdAt: '2026-12-20T10:00:00.000Z',
+          updatedAt: '2026-12-21T09:00:00.000Z',
+          referrer: {
+            id: USER_1, username: 'ada_creates', email: 'ada@example.test', firstname: 'Ada', lastname: 'Creates', fullName: 'Ada Creates',
+            legacyCode: 'ref_ABC123DEF0', shareableCode: 'ada_creates',
+            totals: { totalEarnings: 225000, pendingEarnings: 0, paidEarnings: 225000, referralCount: 1, activeCount: 1, referralSince: '2026-12-20T10:00:00.000Z' },
+          },
+          referredUser: { id: USER_2, username: 'bola_buys', email: 'bola@example.test', firstname: 'Bola', lastname: 'Buys', fullName: 'Bola Buys' },
+          earnings: [{
+            id: REFERRAL_EARNING_1, amount: 225000, currency: 'NGN', status: 'PAID',
+            rewardBaseKobo: '900000', rewardRateBps: 2500,
+            creditTransactionId: REFERRAL_CREDIT_TX, qualifyingTransactionId: TX_1,
+            createdAt: '2026-12-21T09:00:00.000Z',
+            creditTransaction: { id: REFERRAL_CREDIT_TX, amount: '225000', status: 'SUCCESS', currency: 'NGN', createdAt: '2026-12-21T09:00:00.000Z' },
+            qualifyingTransaction: { id: TX_1, amountKobo: '30000000', type: 'POST_PAYMENT', status: 'SUCCESS', currency: 'NGN', payerId: USER_2, payeeId: USER_1, postId: POST_1, platformChargeKobo: '675000', createdAt: '2026-12-21T09:00:00.000Z' },
+          }],
+        },
+      });
     }
     if (path === '/admin/analytics/overview') return json(route, { success: true, data: overview });
     if (path === '/admin/analytics/chart') return json(route, { success: true, data: { bucket: 'month', metric: 'value', series: chartSeries } });
