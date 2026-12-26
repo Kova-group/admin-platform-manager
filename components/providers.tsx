@@ -8,6 +8,7 @@ import { ReportDrawer } from '@/components/drawers/ReportDrawer';
 import { TransactionModal } from '@/components/drawers/TransactionModal';
 import { GlobalSearchModal } from '@/components/drawers/GlobalSearchModal';
 import { FeeModal } from '@/components/drawers/FeeModal';
+import { PaystackModeModal } from '@/components/drawers/PaystackModeModal';
 import { CheckIcon, XIcon, AlertIcon } from '@/components/Icons';
 
 interface AuthContextValue {
@@ -44,6 +45,8 @@ interface UiContextValue {
   setSearchOpen: (open: boolean) => void;
   feeOpen: boolean;
   setFeeOpen: (open: boolean) => void;
+  paystackModeOpen: boolean;
+  setPaystackModeOpen: (open: boolean) => void;
 }
 
 const UiContext = createContext<UiContextValue | null>(null);
@@ -105,6 +108,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const [postId, setPostId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [feeOpen, setFeeOpen] = useState(false);
+  const [paystackModeOpen, setPaystackModeOpen] = useState(false);
   const toastId = useRef(0);
 
   const toast = useCallback((message: string, kind: ToastKind = 'success') => {
@@ -174,6 +178,7 @@ export function Providers({ children }: { children: ReactNode }) {
     setPostId(null);
     setSearchOpen(false);
     setFeeOpen(false);
+    setPaystackModeOpen(false);
   }, []);
 
   const bumpDataVersion = useCallback(() => setDataVersion((v) => v + 1), []);
@@ -191,8 +196,10 @@ export function Providers({ children }: { children: ReactNode }) {
       setSearchOpen,
       feeOpen,
       setFeeOpen,
+      paystackModeOpen,
+      setPaystackModeOpen,
     }),
-    [toast, dataVersion, bumpDataVersion, searchOpen, feeOpen],
+    [toast, dataVersion, bumpDataVersion, searchOpen, feeOpen, paystackModeOpen],
   );
 
   const auth = useMemo<AuthContextValue>(
@@ -211,6 +218,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <PostDrawer key={postId ?? 'closed'} postId={postId} onClose={() => setPostId(null)} />
         <GlobalSearchModal key={searchOpen ? 'open' : 'closed'} open={searchOpen} onClose={() => setSearchOpen(false)} />
         <FeeModal key={feeOpen ? 'open' : 'closed'} open={feeOpen} onClose={() => setFeeOpen(false)} />
+        <PaystackModeModal key={paystackModeOpen ? 'open' : 'closed'} open={paystackModeOpen} onClose={() => setPaystackModeOpen(false)} />
         <div className="toast-container" aria-live="polite" aria-atomic="false">
           {toasts.map((item) => (
             <div key={item.id} className={`toast toast-${item.kind}`} role={item.kind === 'error' ? 'alert' : 'status'}>
